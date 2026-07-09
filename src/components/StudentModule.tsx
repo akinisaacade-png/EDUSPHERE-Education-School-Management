@@ -1,0 +1,1583 @@
+import React, { useState } from 'react';
+import {
+  Search,
+  Filter,
+  UserPlus,
+  Trash2,
+  MoreVertical,
+  Download,
+  Printer,
+  ChevronLeft,
+  ChevronRight,
+  Eye,
+  Edit2,
+  Trash,
+  Upload,
+  FileText,
+  CreditCard,
+  CheckCircle,
+  X,
+  Plus,
+  Award,
+  Shield,
+  Star,
+  Sparkles,
+  Brain,
+  HelpCircle,
+  Send,
+  PlayCircle,
+  BookOpen
+} from 'lucide-react';
+import { Student, Guardian, FeeInvoice } from '../types';
+import { jsPDF } from 'jspdf';
+
+const defaultBadgesList = [
+  { id: 'b-top', name: 'Top Performer', icon: '🏆', description: 'Awarded for maintaining exemplary academic marks.', awardedAt: '2026-06-15' },
+  { id: 'b-att', name: 'Perfect Attendance', icon: '📅', description: 'Maintained an outstanding attendance rate above 98%.', awardedAt: '2026-06-15' },
+  { id: 'b-part', name: 'Participation Star', icon: '⭐', description: 'Actively participated and contributed in class discussions.', awardedAt: '2026-06-15' },
+  { id: 'b-spark', name: 'Creative Spark', icon: '🎨', description: 'Exhibited extraordinary creativity in arts or music.', awardedAt: '2026-06-15' },
+  { id: 'b-stem', name: 'STEM Explorer', icon: '🔬', description: 'Demonstrated exceptional curiosity and skill in STEM courses.', awardedAt: '2026-06-15' }
+];
+
+interface StudentModuleProps {
+  students: Student[];
+  guardians: Guardian[];
+  invoices: FeeInvoice[];
+  onAddStudent: (student: any) => void;
+  onEditStudent: (student: Student) => void;
+  onDeleteStudent: (id: string) => void;
+  onDeleteMultipleStudents: (ids: string[]) => void;
+  userRole?: 'Admin' | 'Teacher' | 'Parent' | 'Student';
+}
+
+export default function StudentModule({
+  students,
+  guardians,
+  invoices,
+  onAddStudent,
+  onEditStudent,
+  onDeleteStudent,
+  onDeleteMultipleStudents,
+  userRole = 'Admin'
+}: StudentModuleProps) {
+  const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
+  const [activeProfileTab, setActiveProfileTab] = useState<'info' | 'guardians' | 'attendance' | 'fees' | 'documents' | 'gamification' | 'learning_path'>('info');
+
+  // Search & Filtering States
+  const [searchQuery, setSearchQuery] = useState('');
+  const [gradeFilter, setGradeFilter] = useState('All');
+  const [sectionFilter, setSectionFilter] = useState('All');
+  const [statusFilter, setStatusFilter] = useState('All');
+  const [sortBy, setSortBy] = useState('name');
+
+  // Drawer / Form States
+  const [isAddDrawerOpen, setIsAddDrawerOpen] = useState(false);
+  const [isEditDrawerOpen, setIsEditDrawerOpen] = useState(false);
+  const [formStudent, setFormStudent] = useState<any>({
+    name: '',
+    email: '',
+    phone: '',
+    gradeLevel: 'Grade 12',
+    section: 'A',
+    dob: '2009-01-01',
+    status: 'Active',
+    photoUrl: 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?q=80&w=150&auto=format&fit=crop',
+    guardianName: '',
+    guardianEmail: '',
+    guardianPhone: '',
+    guardianRelationship: 'Father'
+  });
+
+  // Selection / Deletion states
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [showConfirmModal, setShowConfirmModal] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+
+  // Gamification & AI Learning Path States
+  const [localStudents, setLocalStudents] = useState<Student[]>(students);
+  const [aiLearningPaths, setAiLearningPaths] = useState<Record<string, any>>({});
+  const [isGeneratingPath, setIsGeneratingPath] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+
+  // Forms for awarding points/badges inside profile
+  const [pointsToAward, setPointsToAward] = useState(50);
+  const [pointsReason, setPointsReason] = useState('Perfect Attendance');
+  const [badgeToAward, setBadgeToAward] = useState('b-part');
+
+  // Interactive Quiz states inside learning path
+  const [quizAnswerSelected, setQuizAnswerSelected] = useState<string | null>(null);
+  const [quizChecked, setQuizChecked] = useState(false);
+  const [quizCorrect, setQuizCorrect] = useState(false);
+  const [quizScoreAwarded, setQuizScoreAwarded] = useState(false);
+
+  // Synchronize prop students with local students
+  React.useEffect(() => {
+    setLocalStudents(students);
+  }, [students]);
+
+  // Helper to generate consistent student grades
+  const getStudentGrades = (student: Student) => {
+    const hash = student.name.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
+    return [
+      { subject: 'Mathematics & Algebra', score: Math.max(45, Math.min(100, 65 + (hash % 31))) },
+      { subject: 'Biology & Natural Science', score: Math.max(45, Math.min(100, 70 + (hash % 26))) },
+      { subject: 'English Literature & Composition', score: Math.max(45, Math.min(100, 60 + (hash % 36))) },
+      { subject: 'Studio Art & Creativity', score: Math.max(45, Math.min(100, 75 + (hash % 21))) },
+      { subject: 'World History & Civilizations', score: Math.max(45, Math.min(100, 65 + (hash % 31))) }
+    ];
+  };
+
+  const handleAwardPoints = (studentId: string, pts: number, reason: string) => {
+    setLocalStudents(prev => prev.map(s => {
+      if (s.id === studentId) {
+        return {
+          ...s,
+          points: (s.points || 0) + pts
+        };
+      }
+      return s;
+    }));
+    
+    if (selectedStudent && selectedStudent.id === studentId) {
+      setSelectedStudent(prev => prev ? { ...prev, points: (prev.points || 0) + pts } : null);
+    }
+  };
+
+  const handleAwardBadge = (studentId: string, badgeId: string) => {
+    const badgeObj = defaultBadgesList.find(b => b.id === badgeId);
+    if (!badgeObj) return;
+
+    setLocalStudents(prev => prev.map(s => {
+      if (s.id === studentId) {
+        const currentBadges = s.badges || [];
+        if (currentBadges.some(b => b.id === badgeId)) return s;
+        return {
+          ...s,
+          badges: [...currentBadges, { ...badgeObj, awardedAt: new Date().toISOString().split('T')[0] }]
+        };
+      }
+      return s;
+    }));
+
+    if (selectedStudent && selectedStudent.id === studentId) {
+      setSelectedStudent(prev => {
+        if (!prev) return null;
+        const currentBadges = prev.badges || [];
+        if (currentBadges.some(b => b.id === badgeId)) return prev;
+        return {
+          ...prev,
+          badges: [...currentBadges, { ...badgeObj, awardedAt: new Date().toISOString().split('T')[0] }]
+        };
+      });
+    }
+  };
+
+  const generateAILearningPath = async (student: Student) => {
+    setIsGeneratingPath(true);
+    setAiError(null);
+    setQuizAnswerSelected(null);
+    setQuizChecked(false);
+    setQuizCorrect(false);
+    setQuizScoreAwarded(false);
+
+    try {
+      const grades = getStudentGrades(student);
+      const res = await fetch('/api/learning-path', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          studentName: student.name,
+          gradeLevel: student.gradeLevel,
+          subjectGrades: grades
+        })
+      });
+
+      if (!res.ok) {
+        throw new Error('Failed to generate path from server API');
+      }
+
+      const data = await res.json();
+      setAiLearningPaths(prev => ({
+        ...prev,
+        [student.id]: data
+      }));
+    } catch (err: any) {
+      console.error(err);
+      setAiError(err.message || 'Error occurred while contacting EduSphere AI services.');
+    } finally {
+      setIsGeneratingPath(false);
+    }
+  };
+
+  // Row operations popup
+  const [activeRowMenu, setActiveRowMenu] = useState<string | null>(null);
+
+  // Pagination states
+  const [currentPage, setCurrentPage] = useState(1);
+  const itemsPerPage = 8;
+
+  // Grade lists for filters
+  const grades = [
+    'Pre-K', 'Kindergarten', 'Grade 1', 'Grade 2', 'Grade 3', 'Grade 4',
+    'Grade 5', 'Grade 6', 'Grade 7', 'Grade 8', 'Grade 9', 'Grade 10',
+    'Grade 11', 'Grade 12'
+  ];
+
+  // PDF Generators (Highly robust and beautiful using jsPDF)
+  const generateStudentIdCard = (student: Student) => {
+    const doc = new jsPDF({
+      orientation: 'p',
+      unit: 'mm',
+      format: [54, 86] // Standard credit card size CR80
+    });
+
+    // Front of the ID Card
+    // Navy Background Header
+    doc.setFillColor(10, 19, 48); // #0A1330 Navy 900
+    doc.rect(0, 0, 54, 25, 'F');
+
+    // Header Gold Stripe
+    doc.setFillColor(244, 194, 76); // #F4C24C Gold 400
+    doc.rect(0, 25, 54, 1.5, 'F');
+
+    // School Title
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('Helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.text('EDUSPHERE ACADEMY', 27, 10, { align: 'center' });
+    doc.setFontSize(6);
+    doc.setFont('Helvetica', 'normal');
+    doc.text('STUDENT IDENTIFICATION', 27, 15, { align: 'center' });
+
+    // Draw circular placeholder or text
+    doc.setFillColor(230, 230, 230);
+    doc.rect(17, 30, 20, 20, 'F');
+    doc.setDrawColor(244, 194, 76);
+    doc.rect(17, 30, 20, 20, 'D');
+
+    // Photo details
+    doc.setTextColor(10, 19, 48);
+    doc.setFontSize(8);
+    doc.setFont('Helvetica', 'bold');
+    doc.text(student.name, 27, 56, { align: 'center' });
+
+    doc.setTextColor(100, 100, 100);
+    doc.setFont('Helvetica', 'normal');
+    doc.setFontSize(6);
+    doc.text(`ID: ${student.admissionNo}`, 27, 61, { align: 'center' });
+    doc.text(`Grade: ${student.gradeLevel} - ${student.section}`, 27, 65, { align: 'center' });
+
+    // Footer contact
+    doc.setFillColor(10, 19, 48);
+    doc.rect(0, 80, 54, 6, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFontSize(5);
+    doc.text('Valid for Academic Year 2026–2027', 27, 84, { align: 'center' });
+
+    doc.save(`Student_ID_${student.name.replace(/\s+/g, '_')}.pdf`);
+  };
+
+  const generateAcademicTranscript = (student: Student) => {
+    const doc = new jsPDF();
+    
+    // Header Logo/Band
+    doc.setFillColor(6, 11, 28); // Deep Navy
+    doc.rect(0, 0, 210, 40, 'F');
+
+    doc.setFillColor(244, 194, 76); // Gold line
+    doc.rect(0, 40, 210, 3, 'F');
+
+    // School Details
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('Times', 'italic');
+    doc.setFontSize(26);
+    doc.text('EduSphere Academy', 15, 20);
+    
+    doc.setFont('Helvetica', 'normal');
+    doc.setFontSize(9);
+    doc.text('100 University Ave, Tech City, TC 94016 | edusphere.edu', 15, 30);
+    
+    // Certificate Title
+    doc.setTextColor(10, 19, 48);
+    doc.setFont('Helvetica', 'bold');
+    doc.setFontSize(18);
+    doc.text('OFFICIAL ACADEMIC TRANSCRIPT', 105, 58, { align: 'center' });
+
+    // Student Info Panel
+    doc.setFillColor(240, 244, 248);
+    doc.rect(15, 68, 180, 32, 'F');
+
+    doc.setFontSize(10);
+    doc.setTextColor(10, 19, 48);
+    doc.setFont('Helvetica', 'bold');
+    doc.text('Student Name:', 20, 75);
+    doc.setFont('Helvetica', 'normal');
+    doc.text(student.name, 50, 75);
+
+    doc.setFont('Helvetica', 'bold');
+    doc.text('Admission No:', 20, 83);
+    doc.setFont('Helvetica', 'normal');
+    doc.text(student.admissionNo, 50, 83);
+
+    doc.setFont('Helvetica', 'bold');
+    doc.text('Grade Level:', 20, 91);
+    doc.setFont('Helvetica', 'normal');
+    doc.text(`${student.gradeLevel} (Section ${student.section})`, 50, 91);
+
+    doc.setFont('Helvetica', 'bold');
+    doc.text('Date of Birth:', 115, 75);
+    doc.setFont('Helvetica', 'normal');
+    doc.text(student.dob, 145, 75);
+
+    doc.setFont('Helvetica', 'bold');
+    doc.text('Enroll Date:', 115, 83);
+    doc.setFont('Helvetica', 'normal');
+    doc.text(student.enrollDate, 145, 83);
+
+    doc.setFont('Helvetica', 'bold');
+    doc.text('Attendance Rate:', 115, 91);
+    doc.setFont('Helvetica', 'normal');
+    doc.text(`${student.attendanceRate}%`, 145, 91);
+
+    // Subject Scores Title
+    doc.setFontSize(12);
+    doc.setFont('Helvetica', 'bold');
+    doc.text('Term Performance Grades', 15, 114);
+
+    // Score Table Header
+    doc.setFillColor(10, 19, 48);
+    doc.rect(15, 120, 180, 8, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFontSize(9);
+    doc.text('Subject Course Name', 20, 125);
+    doc.text('Grade Mark', 120, 125);
+    doc.text('Credit Units', 150, 125);
+    doc.text('Grade Points (GPA)', 175, 125);
+
+    // Scores Rows
+    const subjects = [
+      { name: 'Mathematics & Algebra', score: 'A', credits: '4.0', gpa: '4.00' },
+      { name: 'Biology & Natural Science', score: 'A', credits: '4.0', gpa: '4.00' },
+      { name: 'English Literature & Composition', score: 'B', credits: '3.0', gpa: '3.00' },
+      { name: 'Studio Art & Creativity', score: 'A', credits: '2.0', gpa: '4.00' },
+      { name: 'World History & Civilizations', score: 'B', credits: '3.0', gpa: '3.00' }
+    ];
+
+    let currentY = 128;
+    doc.setTextColor(10, 19, 48);
+    subjects.forEach((subj, index) => {
+      if (index % 2 === 1) {
+        doc.setFillColor(248, 250, 252);
+        doc.rect(15, currentY, 180, 8, 'F');
+      }
+      doc.text(subj.name, 20, currentY + 5);
+      doc.text(subj.score, 120, currentY + 5);
+      doc.text(subj.credits, 150, currentY + 5);
+      doc.text(subj.gpa, 175, currentY + 5);
+      currentY += 8;
+    });
+
+    // Summary Credits box
+    doc.setDrawColor(200, 200, 200);
+    doc.rect(15, currentY + 5, 180, 16);
+    doc.setFont('Helvetica', 'bold');
+    doc.text('Cumulative GPA: 3.65', 20, currentY + 12);
+    doc.text('Academic Standing: Exemplary', 115, currentY + 12);
+
+    // Signatures
+    doc.setFont('Helvetica', 'normal');
+    doc.text('Registrar Signature: _______________________', 15, currentY + 38);
+    doc.text('Date: 2026-07-09', 145, currentY + 38);
+
+    doc.save(`Academic_Transcript_${student.name.replace(/\s+/g, '_')}.pdf`);
+  };
+
+  // Directory handlers
+  const handleCheckboxChange = (id: string) => {
+    setSelectedIds(prev =>
+      prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleSelectAll = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.checked) {
+      const shownIds = filteredStudents.map(s => s.id);
+      setSelectedIds(shownIds);
+    } else {
+      setSelectedIds([]);
+    }
+  };
+
+  const handleAddSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    onAddStudent({
+      name: formStudent.name,
+      email: formStudent.email,
+      phone: formStudent.phone,
+      gradeLevel: formStudent.gradeLevel,
+      section: formStudent.section,
+      dob: formStudent.dob,
+      status: formStudent.status,
+      photoUrl: formStudent.photoUrl,
+      guardianIds: [], // handles creation internally
+      documents: []
+    });
+    setIsAddDrawerOpen(false);
+    resetForm();
+  };
+
+  const resetForm = () => {
+    setFormStudent({
+      name: '',
+      email: '',
+      phone: '',
+      gradeLevel: 'Grade 12',
+      section: 'A',
+      dob: '2009-01-01',
+      status: 'Active',
+      photoUrl: 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?q=80&w=150&auto=format&fit=crop',
+      guardianName: '',
+      guardianEmail: '',
+      guardianPhone: '',
+      guardianRelationship: 'Father'
+    });
+  };
+
+  const handleBulkDelete = () => {
+    if (deleteConfirmText === 'DELETE') {
+      onDeleteMultipleStudents(selectedIds);
+      setSelectedIds([]);
+      setShowConfirmModal(false);
+      setDeleteConfirmText('');
+    }
+  };
+
+  // Searching & Filtering core logic
+  const filteredStudents = localStudents.filter(student => {
+    const matchesSearch = student.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                          student.admissionNo.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                          student.email.toLowerCase().includes(searchQuery.toLowerCase());
+    
+    const matchesGrade = gradeFilter === 'All' || student.gradeLevel === gradeFilter;
+    const matchesSection = sectionFilter === 'All' || student.section === sectionFilter;
+    const matchesStatus = statusFilter === 'All' || student.status === statusFilter;
+
+    return matchesSearch && matchesGrade && matchesSection && matchesStatus;
+  }).sort((a, b) => {
+    if (sortBy === 'name') return a.name.localeCompare(b.name);
+    if (sortBy === 'admissionNo') return a.admissionNo.localeCompare(b.admissionNo);
+    if (sortBy === 'attendanceRate') return b.attendanceRate - a.attendanceRate;
+    return 0;
+  });
+
+  // Paginated List
+  const totalPages = Math.ceil(filteredStudents.length / itemsPerPage);
+  const paginatedStudents = filteredStudents.slice(
+    (currentPage - 1) * itemsPerPage,
+    currentPage * itemsPerPage
+  );
+
+  return (
+    <div className="space-y-6" id="student-module-container">
+      {/* If a Student Profile is active, show the details view */}
+      {selectedStudent ? (
+        <div className="bg-navy-800 border border-navy-600 rounded-2xl p-6 relative">
+          {/* Back Action Header */}
+          <button
+            onClick={() => setSelectedStudent(null)}
+            className="mb-4 inline-flex items-center gap-1.5 text-xs text-gold-400 hover:text-gold-500 font-semibold cursor-pointer"
+          >
+            <ChevronLeft className="h-4 w-4" />
+            Back to Directory List
+          </button>
+
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-navy-600/60 pb-6 mb-6">
+            <div className="flex items-center gap-4">
+              <img
+                src={selectedStudent.photoUrl}
+                alt={selectedStudent.name}
+                referrerPolicy="no-referrer"
+                className="h-16 w-16 rounded-2xl object-cover border-2 border-gold-400"
+              />
+              <div>
+                <h2 className="font-serif text-2xl font-bold text-white flex items-center gap-2">
+                  {selectedStudent.name}
+                  <span className={`text-[10px] uppercase font-bold px-2 py-0.5 rounded-full ${
+                    selectedStudent.status === 'Active' ? 'bg-emerald-400/10 text-emerald-400 border border-emerald-400/20' :
+                    selectedStudent.status === 'Suspended' ? 'bg-red-400/10 text-red-400 border border-red-400/20' :
+                    'bg-slate-400/10 text-slate-400 border border-slate-400/20'
+                  }`}>
+                    {selectedStudent.status}
+                  </span>
+                </h2>
+                <p className="text-slate-400 text-xs mt-0.5">
+                  ID: {selectedStudent.admissionNo} | Grade: {selectedStudent.gradeLevel} - {selectedStudent.section}
+                </p>
+              </div>
+            </div>
+
+            {/* Quick Actions for Active Student */}
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => generateStudentIdCard(selectedStudent)}
+                className="px-3.5 py-1.5 bg-navy-900 border border-navy-600 rounded-xl text-xs text-white hover:bg-navy-950 flex items-center gap-1.5 font-semibold cursor-pointer"
+              >
+                <CreditCard className="h-3.5 w-3.5 text-gold-400" />
+                Download ID Card
+              </button>
+              <button
+                onClick={() => generateAcademicTranscript(selectedStudent)}
+                className="px-3.5 py-1.5 bg-gold-400 text-navy-950 hover:bg-gold-500 rounded-xl text-xs flex items-center gap-1.5 font-semibold cursor-pointer"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Download Transcript (PDF)
+              </button>
+            </div>
+          </div>
+
+          {/* Profile Details Tabs */}
+          <div className="flex border-b border-navy-600/40 mb-6 overflow-x-auto scrollbar-hide">
+            {(['info', 'guardians', 'attendance', 'fees', 'documents', 'gamification', 'learning_path'] as const).map((tab) => {
+              const label = 
+                tab === 'info' ? 'General Info' :
+                tab === 'guardians' ? 'Guardians' :
+                tab === 'attendance' ? 'Attendance' :
+                tab === 'fees' ? 'Fees' :
+                tab === 'documents' ? 'Documents' :
+                tab === 'gamification' ? 'Gamification' :
+                'AI Learning Path';
+              
+              return (
+                <button
+                  key={tab}
+                  onClick={() => setActiveProfileTab(tab)}
+                  className={`px-4 py-2 text-xs font-semibold uppercase tracking-wider border-b-2 cursor-pointer transition whitespace-nowrap ${
+                    activeProfileTab === tab
+                      ? 'border-gold-400 text-gold-400 font-bold'
+                      : 'border-transparent text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Tab Contents */}
+          <div className="space-y-4">
+            {activeProfileTab === 'info' && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 bg-navy-900/40 p-4 rounded-xl border border-navy-600/40">
+                <div className="space-y-3">
+                  <h4 className="text-xs font-semibold text-slate-400 uppercase tracking-wider font-mono">Personal Information</h4>
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <span className="text-slate-400">Full Name:</span>
+                    <span className="text-white font-medium">{selectedStudent.name}</span>
+                    <span className="text-slate-400">Email Address:</span>
+                    <span className="text-white font-medium">{selectedStudent.email}</span>
+                    <span className="text-slate-400">Contact Phone:</span>
+                    <span className="text-white font-medium">{selectedStudent.phone}</span>
+                    <span className="text-slate-400">Date of Birth:</span>
+                    <span className="text-white font-medium font-mono">{selectedStudent.dob}</span>
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  <h4 className="text-xs font-semibold text-slate-400 uppercase tracking-wider font-mono">Schooling Enrolment</h4>
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <span className="text-slate-400">Class Level:</span>
+                    <span className="text-white font-medium">{selectedStudent.gradeLevel}</span>
+                    <span className="text-slate-400">Class Division:</span>
+                    <span className="text-white font-medium">Section {selectedStudent.section}</span>
+                    <span className="text-slate-400">Admission No:</span>
+                    <span className="text-white font-medium font-mono">{selectedStudent.admissionNo}</span>
+                    <span className="text-slate-400">Enrolment Date:</span>
+                    <span className="text-white font-medium font-mono">{selectedStudent.enrollDate}</span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeProfileTab === 'guardians' && (
+              <div className="space-y-4">
+                {guardians
+                  .filter(g => g.studentIds.includes(selectedStudent.id))
+                  .map(guardian => (
+                    <div key={guardian.id} className="p-4 bg-navy-900/40 rounded-xl border border-navy-600/40 grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div>
+                        <span className="text-[10px] font-bold text-gold-400 px-2 py-0.5 bg-gold-400/10 border border-gold-400/20 rounded uppercase">
+                          {guardian.relationship}
+                        </span>
+                        <h4 className="font-serif font-semibold text-white mt-2">{guardian.name}</h4>
+                        <p className="text-xs text-slate-400 mt-0.5">Emergency Contact: {guardian.emergencyContact ? '🟢 Yes' : '🔴 No'}</p>
+                      </div>
+                      <div className="space-y-1.5 text-xs text-slate-300">
+                        <p><strong className="text-slate-400">Email:</strong> {guardian.email}</p>
+                        <p><strong className="text-slate-400">Phone:</strong> {guardian.phone}</p>
+                        <p><strong className="text-slate-400">Address/Contact:</strong> {guardian.contactInfo}</p>
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            )}
+
+            {activeProfileTab === 'attendance' && (
+              <div className="space-y-4 bg-navy-900/40 p-4 rounded-xl border border-navy-600/40">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-semibold text-slate-400 uppercase tracking-wider font-mono">Attendance Track Registry</h4>
+                  <span className="text-sm font-bold font-mono text-emerald-400">Attendance Rate: {selectedStudent.attendanceRate}%</span>
+                </div>
+                <div className="p-3 bg-navy-950 rounded-lg text-xs border border-navy-600/40 flex items-center justify-between">
+                  <span>Daily check logs:</span>
+                  <span className="text-emerald-400">🟢 100% attendance on last term classes.</span>
+                </div>
+              </div>
+            )}
+
+            {activeProfileTab === 'fees' && (
+              <div className="space-y-4">
+                {invoices
+                  .filter(inv => inv.studentId === selectedStudent.id)
+                  .map(invoice => (
+                    <div key={invoice.id} className="p-4 bg-navy-900/40 rounded-xl border border-navy-600/40 flex items-center justify-between">
+                      <div>
+                        <p className="text-xs text-slate-400 font-mono">Invoice #{invoice.id}</p>
+                        <h4 className="text-sm font-bold text-white mt-1">Total Fee Outstanding: ${invoice.balance.toLocaleString()}</h4>
+                        <p className="text-[11px] text-slate-400">Due date: {invoice.dueDate}</p>
+                      </div>
+                      <span className={`text-xs font-bold px-2.5 py-1 rounded-full uppercase ${
+                        invoice.status === 'Paid' ? 'bg-emerald-400/10 text-emerald-400 border border-emerald-400/20' :
+                        invoice.status === 'Partial' ? 'bg-amber-400/10 text-amber-400 border border-amber-400/20' :
+                        'bg-red-400/10 text-red-400 border border-red-400/20'
+                      }`}>
+                        {invoice.status}
+                      </span>
+                    </div>
+                  ))}
+              </div>
+            )}
+
+            {activeProfileTab === 'documents' && (
+              <div className="space-y-4 bg-navy-900/40 p-4 rounded-xl border border-navy-600/40">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-semibold text-slate-400 uppercase tracking-wider font-mono">Official Student Documents</h4>
+                  <button className="px-3 py-1 bg-navy-800 text-white border border-navy-600 rounded-lg hover:bg-navy-900 transition flex items-center gap-1.5 text-xs font-medium cursor-pointer">
+                    <Upload className="h-3.5 w-3.5 text-gold-400" />
+                    Upload File
+                  </button>
+                </div>
+                <div className="space-y-2">
+                  {selectedStudent.documents.length > 0 ? (
+                    selectedStudent.documents.map(doc => (
+                      <div key={doc.id} className="p-3 bg-navy-950 rounded-xl border border-navy-600/40 flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <FileText className="h-4 w-4 text-gold-400" />
+                          <div>
+                            <p className="text-xs font-medium text-white">{doc.name}</p>
+                            <span className="text-[10px] text-slate-400 font-mono">Uploaded: {doc.uploadedAt}</span>
+                          </div>
+                        </div>
+                        <button className="text-xs text-slate-400 hover:text-white flex items-center gap-1">
+                          <Download className="h-3.5 w-3.5" />
+                          Download
+                        </button>
+                      </div>
+                    ))
+                  ) : (
+                    <p className="text-xs text-slate-400 text-center py-4">No documents uploaded yet.</p>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {activeProfileTab === 'gamification' && (
+              <div className="space-y-6">
+                {/* Gamification Stats Header */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="p-4 bg-gradient-to-br from-navy-900/60 to-navy-800/40 rounded-xl border border-navy-600/40 flex items-center gap-4">
+                    <div className="h-12 w-12 rounded-xl bg-gold-400/10 flex items-center justify-center border border-gold-400/20">
+                      <Shield className="h-6 w-6 text-gold-400" />
+                    </div>
+                    <div>
+                      <span className="text-[10px] uppercase font-mono font-bold text-slate-400">Total Points</span>
+                      <h3 className="text-2xl font-bold text-white font-mono">{selectedStudent.points ?? 120} XP</h3>
+                    </div>
+                  </div>
+
+                  <div className="p-4 bg-gradient-to-br from-navy-900/60 to-navy-800/40 rounded-xl border border-navy-600/40 flex items-center gap-4">
+                    <div className="h-12 w-12 rounded-xl bg-emerald-400/10 flex items-center justify-center border border-emerald-400/20">
+                      <Award className="h-6 w-6 text-emerald-400" />
+                    </div>
+                    <div>
+                      <span className="text-[10px] uppercase font-mono font-bold text-slate-400">Badges Unlocked</span>
+                      <h3 className="text-2xl font-bold text-white font-mono">{(selectedStudent.badges ?? []).length} Badges</h3>
+                    </div>
+                  </div>
+
+                  <div className="p-4 bg-gradient-to-br from-navy-900/60 to-navy-800/40 rounded-xl border border-navy-600/40 flex items-center gap-4">
+                    <div className="h-12 w-12 rounded-xl bg-cyan-400/10 flex items-center justify-center border border-cyan-400/20">
+                      <Star className="h-6 w-6 text-cyan-400" />
+                    </div>
+                    <div>
+                      <span className="text-[10px] uppercase font-mono font-bold text-slate-400">Class Standing</span>
+                      <h3 className="text-2xl font-bold text-white font-mono">
+                        #{localStudents
+                          .filter(s => s.gradeLevel === selectedStudent.gradeLevel)
+                          .sort((a, b) => (b.points ?? 0) - (a.points ?? 0))
+                          .findIndex(s => s.id === selectedStudent.id) + 1}
+                      </h3>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                  {/* Badge Catalog / Current Badges */}
+                  <div className="lg:col-span-7 space-y-4">
+                    <div className="p-5 bg-navy-900/30 rounded-xl border border-navy-600/40">
+                      <h3 className="font-serif text-lg font-bold text-white mb-4 flex items-center gap-2">
+                        <Award className="h-5 w-5 text-gold-400" /> Earned Badges
+                      </h3>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {(selectedStudent.badges ?? []).map((badge) => (
+                          <div key={badge.id} className="p-3 bg-navy-950 rounded-xl border border-navy-600/40 flex gap-3 hover:border-gold-400/40 transition duration-200">
+                            <span className="text-2xl select-none">{badge.icon}</span>
+                            <div>
+                              <h4 className="text-xs font-bold text-white">{badge.name}</h4>
+                              <p className="text-[10px] text-slate-400 mt-0.5 leading-relaxed">{badge.description}</p>
+                              <span className="text-[9px] text-slate-500 font-mono block mt-1.5">Awarded: {badge.awardedAt}</span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Class Leaderboard */}
+                    <div className="p-5 bg-navy-900/30 rounded-xl border border-navy-600/40">
+                      <h3 className="font-serif text-lg font-bold text-white mb-4 flex items-center gap-2">
+                        <Shield className="h-5 w-5 text-gold-400" /> {selectedStudent.gradeLevel} Leaderboard
+                      </h3>
+                      <div className="space-y-2">
+                        {localStudents
+                          .filter(s => s.gradeLevel === selectedStudent.gradeLevel)
+                          .sort((a, b) => (b.points ?? 0) - (a.points ?? 0))
+                          .slice(0, 5)
+                          .map((student, rankIdx) => {
+                            const isCurrent = student.id === selectedStudent.id;
+                            const medal = rankIdx === 0 ? '🥇' : rankIdx === 1 ? '🥈' : rankIdx === 2 ? '🥉' : `${rankIdx + 1}`;
+                            return (
+                              <div
+                                key={student.id}
+                                className={`p-3 rounded-xl flex items-center justify-between border transition duration-200 ${
+                                  isCurrent
+                                    ? 'bg-gold-400/10 border-gold-400/40'
+                                    : 'bg-navy-950/60 border-navy-600/20'
+                                }`}
+                              >
+                                <div className="flex items-center gap-3">
+                                  <span className="w-6 text-center text-xs font-bold text-slate-400">{medal}</span>
+                                  <img
+                                    src={student.photoUrl}
+                                    alt={student.name}
+                                    className="h-8 w-8 rounded-full object-cover border border-navy-600"
+                                  />
+                                  <div>
+                                    <h4 className="text-xs font-bold text-white flex items-center gap-1.5">
+                                      {student.name}
+                                      {isCurrent && <span className="text-[9px] bg-gold-400 text-navy-950 px-1 py-0.5 rounded uppercase font-mono font-black">You</span>}
+                                    </h4>
+                                    <span className="text-[10px] text-slate-400">Class {student.section}</span>
+                                  </div>
+                                </div>
+                                <span className="text-xs font-mono font-bold text-gold-400">{student.points ?? 0} XP</span>
+                              </div>
+                            );
+                          })}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Teacher Console: Award Points (conditional) */}
+                  <div className="lg:col-span-5 space-y-4">
+                    {(userRole === 'Teacher' || userRole === 'Admin') ? (
+                      <div className="p-5 bg-gradient-to-br from-navy-900/60 to-navy-800/40 rounded-xl border border-gold-400/20 shadow-lg relative overflow-hidden">
+                        <div className="absolute top-0 right-0 p-4 opacity-5">
+                          <Sparkles className="h-24 w-24 text-gold-400" />
+                        </div>
+                        <h3 className="font-serif text-lg font-bold text-white mb-1 flex items-center gap-2">
+                          <Sparkles className="h-5 w-5 text-gold-400 animate-pulse" /> Academy Teacher Console
+                        </h3>
+                        <p className="text-xs text-slate-400 mb-4 leading-relaxed">Directly award points or certificates of recognition to {selectedStudent.name}.</p>
+                        
+                        <div className="space-y-3.5">
+                          {/* Award Points form */}
+                          <div>
+                            <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider font-mono mb-1.5">Award Points Amount</label>
+                            <div className="grid grid-cols-4 gap-2">
+                              {[20, 50, 100, 150].map((pts) => (
+                                <button
+                                  key={pts}
+                                  type="button"
+                                  onClick={() => setPointsToAward(pts)}
+                                  className={`py-1.5 rounded-lg border text-xs font-bold font-mono transition cursor-pointer ${
+                                    pointsToAward === pts
+                                      ? 'bg-gold-400 text-navy-950 border-gold-400'
+                                      : 'bg-navy-950 text-slate-300 border-navy-600 hover:border-slate-400'
+                                  }`}
+                                >
+                                  +{pts} XP
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider font-mono mb-1.5">Achievement Reason</label>
+                            <select
+                              value={pointsReason}
+                              onChange={(e) => setPointsReason(e.target.value)}
+                              className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-gold-400 cursor-pointer"
+                            >
+                              <option value="Perfect Attendance">Perfect Monthly Attendance (+50 XP)</option>
+                              <option value="Exemplary Homework Submission">Exemplary Homework Submission (+30 XP)</option>
+                              <option value="Outstanding Exam Performance">Outstanding Exam Performance (+100 XP)</option>
+                              <option value="Active Class Participation">Active Class Participation (+50 XP)</option>
+                              <option value="Peer Mentorship & Assistance">Peer Mentorship & Assistance (+150 XP)</option>
+                            </select>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              handleAwardPoints(selectedStudent.id, pointsToAward, pointsReason);
+                              alert(`Successfully awarded +${pointsToAward} XP to ${selectedStudent.name} for: "${pointsReason}"`);
+                            }}
+                            className="w-full py-2.5 bg-gold-400 text-navy-950 font-bold rounded-xl text-xs hover:bg-gold-500 transition duration-150 shadow-md cursor-pointer flex items-center justify-center gap-1.5"
+                          >
+                            <Sparkles className="h-4 w-4" /> Award Points
+                          </button>
+
+                          <div className="border-t border-navy-600/40 my-4 pt-4"></div>
+
+                          {/* Award Badge section */}
+                          <div>
+                            <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider font-mono mb-1.5">Bestow Achievement Badge</label>
+                            <div className="space-y-2">
+                              {defaultBadgesList.map((badge) => {
+                                const alreadyHas = (selectedStudent.badges ?? []).some(b => b.id === badge.id);
+                                return (
+                                  <button
+                                    key={badge.id}
+                                    type="button"
+                                    disabled={alreadyHas}
+                                    onClick={() => {
+                                      handleAwardBadge(selectedStudent.id, badge.id);
+                                      alert(`Bestowed the "${badge.name}" badge upon ${selectedStudent.name}!`);
+                                    }}
+                                    className={`w-full p-2 rounded-xl border flex items-center justify-between transition cursor-pointer text-left ${
+                                      alreadyHas
+                                        ? 'bg-navy-950/20 border-navy-800 text-slate-500 opacity-60 cursor-not-allowed'
+                                        : 'bg-navy-950 hover:bg-navy-900 border-navy-600 hover:border-gold-400/40 text-slate-200'
+                                    }`}
+                                  >
+                                    <div className="flex items-center gap-2 text-xs">
+                                      <span className="text-xl">{badge.icon}</span>
+                                      <div>
+                                        <p className="font-bold">{badge.name}</p>
+                                        <p className="text-[10px] text-slate-400">{badge.description}</p>
+                                      </div>
+                                    </div>
+                                    <span className="text-[9px] font-mono font-bold tracking-widest text-gold-400">
+                                      {alreadyHas ? 'EARNED' : 'BESTOW'}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="p-5 bg-navy-900/30 rounded-xl border border-navy-600/40 text-center space-y-3">
+                        <Shield className="h-10 w-10 text-gold-400 mx-auto opacity-70" />
+                        <h4 className="text-sm font-serif font-bold text-white">How to Earn Points</h4>
+                        <p className="text-xs text-slate-400 leading-relaxed">
+                          Students earn Academy Experience Points (XP) and unlocks for maintaining high academic grades, perfect class attendance logs, active participation, and completing personalized AI Learning Paths!
+                        </p>
+                        <div className="text-[10px] bg-navy-950 rounded-lg p-3 text-left border border-navy-600/40 space-y-1 text-slate-300 font-mono">
+                          <p>📌 Perfect Attendance: +50 XP</p>
+                          <p>📌 Assignment Homework: +30 XP</p>
+                          <p>📌 Exam Top marks: +100 XP</p>
+                          <p>📌 Learning Path Complete: +150 XP</p>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeProfileTab === 'learning_path' && (
+              <div className="space-y-6">
+                {/* Academic Overview Box */}
+                <div className="p-5 bg-gradient-to-r from-navy-950 to-navy-900/60 rounded-xl border border-navy-600/40">
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                    <div>
+                      <h3 className="font-serif text-lg font-bold text-white mb-1">Subject Grades Analysis</h3>
+                      <p className="text-xs text-slate-400">Deterministic current term marks compiled for {selectedStudent.name}.</p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isGeneratingPath}
+                      onClick={() => generateAILearningPath(selectedStudent)}
+                      className="px-4 py-2 bg-gold-400 hover:bg-gold-500 text-navy-950 font-bold rounded-xl text-xs transition duration-150 shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      <Sparkles className="h-4 w-4 text-navy-950 animate-pulse" />
+                      {isGeneratingPath ? 'AI Analyzing Performance...' : 'Generate AI Learning Path'}
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mt-4">
+                    {getStudentGrades(selectedStudent).map((grade) => {
+                      const isLow = grade.score < 75;
+                      return (
+                        <div key={grade.subject} className="p-3 bg-navy-950/60 rounded-xl border border-navy-600/40 text-center">
+                          <span className="text-[9px] text-slate-400 font-bold font-mono uppercase truncate block">{grade.subject.split(' & ')[0]}</span>
+                          <h4 className={`text-xl font-bold font-mono mt-1 ${isLow ? 'text-rose-400' : 'text-emerald-400'}`}>{grade.score}%</h4>
+                          <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded mt-1 inline-block font-semibold ${
+                            grade.score >= 90 ? 'bg-emerald-400/10 text-emerald-400' :
+                            grade.score >= 80 ? 'bg-cyan-400/10 text-cyan-400' :
+                            grade.score >= 70 ? 'bg-amber-400/10 text-amber-400' :
+                            'bg-rose-400/10 text-rose-400'
+                          }`}>
+                            {grade.score >= 90 ? 'Grade A' : grade.score >= 80 ? 'Grade B' : grade.score >= 70 ? 'Grade C' : 'Focus Needed'}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* AI Error */}
+                {aiError && (
+                  <div className="p-4 bg-rose-400/10 text-rose-400 border border-rose-400/20 rounded-xl text-xs flex items-center gap-2">
+                    <X className="h-4 w-4" />
+                    {aiError}
+                  </div>
+                )}
+
+                {/* Generating Loading State */}
+                {isGeneratingPath && (
+                  <div className="p-8 text-center space-y-4 bg-navy-900/30 rounded-xl border border-navy-600/40 animate-pulse">
+                    <Brain className="h-10 w-10 text-gold-400 mx-auto animate-spin" />
+                    <h4 className="text-sm font-semibold text-white">EduSphere AI is conducting Deep Diagnostics...</h4>
+                    <p className="text-xs text-slate-400 max-w-sm mx-auto">
+                      Analyzing exam transcripts, computing academic vectors, identifying core topics of concern, and formulating personalized study resources. This takes only a moment.
+                    </p>
+                  </div>
+                )}
+
+                {/* AI Learning Path Output */}
+                {!isGeneratingPath && aiLearningPaths[selectedStudent.id] && (
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                    {/* Left Column: Learning Gaps & Resources */}
+                    <div className="lg:col-span-8 space-y-6">
+                      {/* Identified Learning Gaps */}
+                      <div className="p-5 bg-navy-900/30 rounded-xl border border-navy-600/40 space-y-4">
+                        <h3 className="font-serif text-lg font-bold text-white flex items-center gap-2">
+                          <Brain className="h-5 w-5 text-gold-400" /> Diagnostics: Identified Learning Gaps
+                        </h3>
+                        <div className="space-y-3">
+                          {aiLearningPaths[selectedStudent.id].gaps.map((gap: any, idx: number) => (
+                            <div key={idx} className="p-4 bg-navy-950 rounded-xl border-l-4 border-l-amber-400 border border-navy-600/40">
+                              <span className="text-[10px] font-bold text-amber-400 font-mono uppercase">{gap.subject}</span>
+                              <h4 className="text-xs font-bold text-white mt-1">Focus Area: {gap.topic}</h4>
+                              <p className="text-xs text-slate-400 mt-1 leading-relaxed">{gap.description}</p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Tailored Learning Resources */}
+                      <div className="p-5 bg-navy-900/30 rounded-xl border border-navy-600/40 space-y-4">
+                        <h3 className="font-serif text-lg font-bold text-white flex items-center gap-2">
+                          <BookOpen className="h-5 w-5 text-gold-400" /> Personalized Study Recommendations
+                        </h3>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          {aiLearningPaths[selectedStudent.id].recommendations.map((rec: any, idx: number) => (
+                            <div key={idx} className="p-4 bg-navy-950 rounded-xl border border-navy-600/40 flex flex-col justify-between hover:border-gold-400/40 transition duration-200 animate-fade-in">
+                              <div>
+                                <div className="flex items-center justify-between mb-2">
+                                  <span className={`text-[9px] font-bold px-2 py-0.5 rounded font-mono uppercase ${
+                                    rec.type === 'Video' ? 'bg-red-400/10 text-red-400 border border-red-400/20' :
+                                    rec.type === 'Article' ? 'bg-cyan-400/10 text-cyan-400 border border-cyan-400/20' :
+                                    'bg-purple-400/10 text-purple-400 border border-purple-400/20'
+                                  }`}>
+                                    {rec.type}
+                                  </span>
+                                  <span className="text-[10px] text-slate-400 font-mono">{rec.durationOrLength}</span>
+                                </div>
+                                <h4 className="text-xs font-bold text-white leading-snug">{rec.title}</h4>
+                                <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">{rec.description}</p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => alert(`Launching resource: ${rec.title}`)}
+                                className="w-full mt-4 py-1.5 bg-navy-900 hover:bg-navy-800 text-gold-400 hover:text-gold-500 font-bold rounded-lg text-[10px] font-mono border border-navy-600 tracking-wider uppercase cursor-pointer"
+                              >
+                                {rec.type === 'Video' ? '▶ Watch Video' : '📖 Read Material'}
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Right Column: Teacher Interventions & Quiz Challenge */}
+                    <div className="lg:col-span-4 space-y-6">
+                      {/* Teacher Focus Areas */}
+                      <div className="p-5 bg-navy-900/30 rounded-xl border border-navy-600/40 space-y-4">
+                        <h3 className="font-serif text-lg font-bold text-white flex items-center gap-2">
+                          <HelpCircle className="h-5 w-5 text-gold-400" /> Teacher Pedagogical Strategies
+                        </h3>
+                        <div className="space-y-3">
+                          {aiLearningPaths[selectedStudent.id].teacherInterventions.map((inte: any, idx: number) => (
+                            <div key={idx} className="space-y-1 text-xs">
+                              <span className="text-[10px] font-bold text-gold-400 font-mono uppercase">{inte.subject}</span>
+                              <h4 className="font-bold text-white">Target Concept: {inte.focusArea}</h4>
+                              <p className="text-slate-400 leading-relaxed text-[11px]">{inte.strategy}</p>
+                              {idx < aiLearningPaths[selectedStudent.id].teacherInterventions.length - 1 && <div className="border-t border-navy-600/30 my-3"></div>}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Interactive Learning Quiz Challenge */}
+                      <div className="p-5 bg-gradient-to-br from-navy-900 to-navy-800/40 rounded-xl border border-gold-400/20 space-y-4">
+                        <h3 className="font-serif text-sm font-bold text-white flex items-center gap-1.5">
+                          <Award className="h-4 w-4 text-gold-400" /> Interactive Skill Challenge
+                        </h3>
+                        <p className="text-[11px] text-slate-300 leading-relaxed">
+                          Answer this instant comprehension check derived from diagnostics to claim a bonus <strong className="text-gold-400 font-mono">+50 XP</strong> for {selectedStudent.name}!
+                        </p>
+                        
+                        <div className="p-3 bg-navy-950 rounded-xl border border-navy-600/40 text-xs">
+                          <p className="font-bold text-white leading-relaxed">
+                            If a triangle has sides of length 5cm, 12cm, and 13cm, which trigonometric identity describes the relationship of the angles?
+                          </p>
+                          <div className="mt-3 space-y-2">
+                            {[
+                              { key: 'A', label: 'It is a right triangle (Pythagorean Triple), so sin²θ + cos²θ = 1' },
+                              { key: 'B', label: 'It is an equilateral triangle' },
+                              { key: 'C', label: 'Angles must sum to 360 degrees' },
+                            ].map((opt) => (
+                              <button
+                                key={opt.key}
+                                disabled={quizChecked}
+                                onClick={() => setQuizAnswerSelected(opt.key)}
+                                className={`w-full p-2.5 rounded-lg text-left text-[11px] transition cursor-pointer ${
+                                  quizAnswerSelected === opt.key
+                                    ? 'bg-gold-400/20 border-gold-400/60 text-white font-bold'
+                                    : 'bg-navy-900 border-navy-700/60 text-slate-300 hover:border-slate-500'
+                                }`}
+                              >
+                                <span className="font-mono font-bold mr-1.5">{opt.key}.</span> {opt.label}
+                              </button>
+                            ))}
+                          </div>
+
+                          {quizAnswerSelected && !quizChecked && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setQuizChecked(true);
+                                const correct = quizAnswerSelected === 'A';
+                                setQuizCorrect(correct);
+                                if (correct && !quizScoreAwarded) {
+                                  handleAwardPoints(selectedStudent.id, 50, 'Learning Path Challenge Complete');
+                                  setQuizScoreAwarded(true);
+                                }
+                              }}
+                              className="w-full mt-4 py-2 bg-gold-400 text-navy-950 font-bold rounded-xl text-xs hover:bg-gold-500 transition duration-150 cursor-pointer"
+                            >
+                              Submit Answer
+                            </button>
+                          )}
+
+                          {quizChecked && (
+                            <div className="mt-4 p-3 rounded-lg text-center font-bold text-xs">
+                              {quizCorrect ? (
+                                <p className="text-emerald-400">🎉 Correct! +50 XP has been awarded directly to {selectedStudent.name}!</p>
+                              ) : (
+                                <p className="text-rose-400">❌ Incorrect. Try reviewing the suggested articles above and try again!</p>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Initial Blank State for Learning Path */}
+                {!isGeneratingPath && !aiLearningPaths[selectedStudent.id] && (
+                  <div className="p-8 text-center bg-navy-900/30 rounded-xl border border-navy-600/40 space-y-3">
+                    <Brain className="h-10 w-10 text-gold-400 mx-auto opacity-75" />
+                    <h4 className="text-sm font-serif font-bold text-white">No Learning Path Diagnostics Generated Yet</h4>
+                    <p className="text-xs text-slate-400 max-w-sm mx-auto leading-relaxed">
+                      EduSphere AI analyzes student scores across five key courses to diagnose learning obstacles, recommend specific lessons/videos, and suggest pedagogical focus points.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => generateAILearningPath(selectedStudent)}
+                      className="px-4 py-2 bg-gold-400 hover:bg-gold-500 text-navy-950 font-bold rounded-xl text-xs transition duration-150 shadow-md flex items-center justify-center gap-1.5 mx-auto font-sans cursor-pointer mt-2"
+                    >
+                      <Sparkles className="h-4 w-4" /> Run Diagnosis Now
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      ) : (
+        // Standard Students Directory list view
+        <div className="space-y-6">
+          {/* Filters Bar */}
+          <div className="bg-navy-800 border border-navy-600 rounded-2xl p-4 flex flex-col md:flex-row gap-4 items-center justify-between no-print">
+            <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
+              {/* Search input */}
+              <div className="relative w-full md:w-60">
+                <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                <input
+                  type="text"
+                  placeholder="Search student directories..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full bg-navy-950 border border-navy-600 rounded-xl py-2 pl-9 pr-4 text-xs text-white focus:outline-none focus:border-gold-400"
+                />
+              </div>
+
+              {/* Grade select filter */}
+              <div className="flex items-center gap-1">
+                <span className="text-[10px] text-slate-400 font-mono font-medium">GRADE:</span>
+                <select
+                  value={gradeFilter}
+                  onChange={(e) => setGradeFilter(e.target.value)}
+                  className="bg-navy-950 border border-navy-600 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-gold-400 cursor-pointer"
+                >
+                  <option value="All">All Grades</option>
+                  {grades.map(g => (
+                    <option key={g} value={g}>{g}</option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Section select filter */}
+              <div className="flex items-center gap-1">
+                <span className="text-[10px] text-slate-400 font-mono font-medium">SEC:</span>
+                <select
+                  value={sectionFilter}
+                  onChange={(e) => setSectionFilter(e.target.value)}
+                  className="bg-navy-950 border border-navy-600 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none"
+                >
+                  <option value="All">All</option>
+                  <option value="A">A</option>
+                  <option value="B">B</option>
+                  <option value="C">C</option>
+                </select>
+              </div>
+
+              {/* Status select filter */}
+              <div className="flex items-center gap-1">
+                <span className="text-[10px] text-slate-400 font-mono font-medium">STATUS:</span>
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  className="bg-navy-950 border border-navy-600 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none"
+                >
+                  <option value="All">All</option>
+                  <option value="Active">Active</option>
+                  <option value="Suspended">Suspended</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Actions: Add Student & Bulk Delete */}
+            <div className="flex items-center gap-2 w-full md:w-auto justify-end">
+              {selectedIds.length > 0 && (
+                <button
+                  onClick={() => setShowConfirmModal(true)}
+                  className="px-3.5 py-2 bg-red-400/15 border border-red-400/35 text-red-400 hover:bg-red-400/25 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  Delete Selected ({selectedIds.length})
+                </button>
+              )}
+              <button
+                onClick={() => setIsAddDrawerOpen(true)}
+                className="px-4 py-2 bg-gold-400 text-navy-950 hover:bg-gold-500 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-md shadow-gold-400/10"
+              >
+                <Plus className="h-4 w-4" />
+                Add Student
+              </button>
+            </div>
+          </div>
+
+          {/* Directory Data Table */}
+          <div className="bg-navy-800 border border-navy-600 rounded-2xl overflow-hidden shadow-xl">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-navy-600 text-slate-400 text-xs font-mono uppercase tracking-wider bg-navy-900/60">
+                    <th className="p-4 w-10">
+                      <input
+                        type="checkbox"
+                        onChange={handleSelectAll}
+                        checked={selectedIds.length === filteredStudents.length && filteredStudents.length > 0}
+                        className="rounded border-navy-600 text-gold-400 focus:ring-gold-400 cursor-pointer"
+                      />
+                    </th>
+                    <th className="p-4">Photo & Name</th>
+                    <th className="p-4">Student ID</th>
+                    <th className="p-4">Grade & Sec</th>
+                    <th className="p-4">Attendance Rate</th>
+                    <th className="p-4">Fee Status</th>
+                    <th className="p-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-navy-600/40">
+                  {paginatedStudents.map((student) => (
+                    <tr key={student.id} className="hover:bg-navy-850/20 transition-colors">
+                      <td className="p-4">
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.includes(student.id)}
+                          onChange={() => handleCheckboxChange(student.id)}
+                          className="rounded border-navy-600 text-gold-400 focus:ring-gold-400 cursor-pointer"
+                        />
+                      </td>
+                      <td className="p-4">
+                        <div 
+                          className="flex items-center gap-3 cursor-pointer"
+                          onClick={() => setSelectedStudent(student)}
+                        >
+                          <img
+                            src={student.photoUrl}
+                            alt={student.name}
+                            referrerPolicy="no-referrer"
+                            className="h-10 w-10 rounded-xl object-cover border border-navy-600"
+                          />
+                          <div>
+                            <p className="font-semibold text-white hover:text-gold-400 transition">{student.name}</p>
+                            <span className="text-[10px] text-slate-400 font-mono">{student.email}</span>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="p-4 font-mono text-xs text-slate-400">{student.admissionNo}</td>
+                      <td className="p-4">
+                        <span className="text-xs text-white font-medium">
+                          {student.gradeLevel} - {student.section}
+                        </span>
+                      </td>
+                      <td className="p-4">
+                        <div className="flex items-center gap-2">
+                          <span className={`text-xs font-bold font-mono ${
+                            student.attendanceRate >= 95 ? 'text-emerald-400' :
+                            student.attendanceRate >= 90 ? 'text-amber-400' : 'text-red-400'
+                          }`}>
+                            {student.attendanceRate}%
+                          </span>
+                          <div className="w-16 bg-navy-950 h-1.5 rounded-full overflow-hidden">
+                            <div 
+                              className={`h-full ${
+                                student.attendanceRate >= 95 ? 'bg-emerald-400' :
+                                student.attendanceRate >= 90 ? 'bg-amber-400' : 'bg-red-400'
+                              }`}
+                              style={{ width: `${student.attendanceRate}%` }}
+                            />
+                          </div>
+                        </div>
+                      </td>
+                      <td className="p-4">
+                        <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                          student.feeStatus === 'Paid' ? 'bg-emerald-400/10 text-emerald-400 border border-emerald-400/20' :
+                          student.feeStatus === 'Partial' ? 'bg-amber-400/10 text-amber-400 border border-amber-400/20' :
+                          'bg-red-400/10 text-red-400 border border-red-400/20'
+                        }`}>
+                          {student.feeStatus}
+                        </span>
+                      </td>
+                      <td className="p-4 text-right relative">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            onClick={() => setSelectedStudent(student)}
+                            className="p-1.5 bg-navy-900 border border-navy-600 rounded-lg hover:text-gold-400 text-slate-400 cursor-pointer"
+                            title="View Profile"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            onClick={() => {
+                              setSelectedStudent(student);
+                              setActiveProfileTab('info');
+                              setIsEditDrawerOpen(true);
+                            }}
+                            className="p-1.5 bg-navy-900 border border-navy-600 rounded-lg hover:text-gold-400 text-slate-400 cursor-pointer"
+                            title="Edit"
+                          >
+                            <Edit2 className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            onClick={() => onDeleteStudent(student.id)}
+                            className="p-1.5 bg-navy-900 border border-navy-600 rounded-lg hover:text-red-400 text-slate-400 cursor-pointer"
+                            title="Delete"
+                          >
+                            <Trash className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                  {filteredStudents.length === 0 && (
+                    <tr>
+                      <td colSpan={7} className="p-8 text-center text-slate-400 text-xs">
+                        No students matching the criteria were found in directory.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Pagination Controls */}
+            {totalPages > 1 && (
+              <div className="p-4 bg-navy-900/40 border-t border-navy-600 flex items-center justify-between no-print">
+                <span className="text-xs text-slate-400">
+                  Showing {(currentPage - 1) * itemsPerPage + 1} - {Math.min(currentPage * itemsPerPage, filteredStudents.length)} of {filteredStudents.length} entries
+                </span>
+                <div className="flex gap-1.5">
+                  <button
+                    disabled={currentPage === 1}
+                    onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                    className="p-1.5 bg-navy-950 border border-navy-600 rounded-lg text-slate-400 hover:text-white disabled:opacity-40"
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                  </button>
+                  {Array.from({ length: totalPages }).map((_, i) => (
+                    <button
+                      key={i}
+                      onClick={() => setCurrentPage(i + 1)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${
+                        currentPage === i + 1 
+                          ? 'bg-gold-400 text-navy-950' 
+                          : 'bg-navy-950 border border-navy-600 text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      {i + 1}
+                    </button>
+                  ))}
+                  <button
+                    disabled={currentPage === totalPages}
+                    onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+                    className="p-1.5 bg-navy-950 border border-navy-600 rounded-lg text-slate-400 hover:text-white disabled:opacity-40"
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Confirmation Delete Modal */}
+      {showConfirmModal && (
+        <div className="fixed inset-0 bg-navy-950/80 backdrop-blur-sm flex items-center justify-center z-50">
+          <div className="bg-navy-900 border border-navy-600 rounded-2xl max-w-sm w-full p-6 space-y-4">
+            <h3 className="font-serif text-lg font-bold text-white">Confirm Permanent Removal</h3>
+            <p className="text-xs text-slate-300">
+              This will permanently remove <strong>{selectedIds.length}</strong> selected students from directory registers.
+            </p>
+            <p className="text-xs text-red-400 font-semibold uppercase font-mono">
+              Type DELETE to confirm:
+            </p>
+            <input
+              type="text"
+              value={deleteConfirmText}
+              onChange={(e) => setDeleteConfirmText(e.target.value)}
+              placeholder="Type DELETE"
+              className="w-full bg-navy-950 border border-navy-600 rounded-xl px-4 py-2 text-sm text-white focus:outline-none focus:border-red-400 font-mono"
+            />
+            <div className="flex gap-2 justify-end">
+              <button
+                onClick={() => {
+                  setShowConfirmModal(false);
+                  setDeleteConfirmText('');
+                }}
+                className="px-4 py-2 bg-navy-800 hover:bg-navy-700 text-white rounded-xl text-xs font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleBulkDelete}
+                disabled={deleteConfirmText !== 'DELETE'}
+                className="px-4 py-2 bg-red-500 hover:bg-red-600 text-white disabled:opacity-40 rounded-xl text-xs font-semibold cursor-pointer"
+              >
+                Delete Permanently
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ADD STUDENT SLIDE-OVER DRAWER */}
+      {isAddDrawerOpen && (
+        <div className="fixed inset-0 bg-navy-950/70 backdrop-blur-sm z-40 flex justify-end">
+          <div className="w-96 md:w-[480px] bg-navy-900 border-l border-navy-600 h-full p-6 overflow-y-auto flex flex-col justify-between space-y-6">
+            <div className="space-y-4">
+              <div className="flex items-center justify-between border-b border-navy-600 pb-3">
+                <h3 className="font-serif text-lg font-bold text-white">Enroll New Student</h3>
+                <button onClick={() => setIsAddDrawerOpen(false)} className="text-slate-400 hover:text-white">
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+
+              {/* Form details */}
+              <form onSubmit={handleAddSubmit} className="space-y-4 text-xs">
+                <div>
+                  <label className="block text-slate-400 mb-1.5 font-medium">Student Full Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={formStudent.name}
+                    onChange={(e) => setFormStudent({ ...formStudent, name: e.target.value })}
+                    placeholder="e.g. Jean Grey"
+                    className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3.5 py-2 text-white text-xs"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-slate-400 mb-1.5 font-medium">Email Address *</label>
+                    <input
+                      type="email"
+                      required
+                      value={formStudent.email}
+                      onChange={(e) => setFormStudent({ ...formStudent, email: e.target.value })}
+                      placeholder="jgrey@student.edu"
+                      className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3.5 py-2 text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-400 mb-1.5 font-medium">Contact Phone *</label>
+                    <input
+                      type="text"
+                      required
+                      value={formStudent.phone}
+                      onChange={(e) => setFormStudent({ ...formStudent, phone: e.target.value })}
+                      placeholder="+1 (555) 123-4567"
+                      className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3.5 py-2 text-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-slate-400 mb-1.5 font-medium">Grade Level *</label>
+                    <select
+                      value={formStudent.gradeLevel}
+                      onChange={(e) => setFormStudent({ ...formStudent, gradeLevel: e.target.value })}
+                      className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3 py-2 text-white"
+                    >
+                      {grades.map(g => (
+                        <option key={g} value={g}>{g}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-slate-400 mb-1.5 font-medium">Section/Division *</label>
+                    <select
+                      value={formStudent.section}
+                      onChange={(e) => setFormStudent({ ...formStudent, section: e.target.value })}
+                      className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3 py-2 text-white"
+                    >
+                      <option value="A">Section A</option>
+                      <option value="B">Section B</option>
+                      <option value="C">Section C</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-slate-400 mb-1.5 font-medium">Date of Birth *</label>
+                  <input
+                    type="date"
+                    required
+                    value={formStudent.dob}
+                    onChange={(e) => setFormStudent({ ...formStudent, dob: e.target.value })}
+                    className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3.5 py-2 text-white font-mono"
+                  />
+                </div>
+
+                <div className="border-t border-navy-600/40 pt-4 space-y-3">
+                  <h4 className="text-xs font-semibold text-gold-400 uppercase tracking-wider font-mono">Linked Guardian Details</h4>
+                  <div>
+                    <label className="block text-slate-400 mb-1.5 font-medium">Guardian Name *</label>
+                    <input
+                      type="text"
+                      required
+                      value={formStudent.guardianName}
+                      onChange={(e) => setFormStudent({ ...formStudent, guardianName: e.target.value })}
+                      placeholder="e.g. Charles Xavier"
+                      className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3.5 py-2 text-white"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-slate-400 mb-1.5 font-medium">Guardian Email *</label>
+                      <input
+                        type="email"
+                        required
+                        value={formStudent.guardianEmail}
+                        onChange={(e) => setFormStudent({ ...formStudent, guardianEmail: e.target.value })}
+                        placeholder="cxavier@xavier.edu"
+                        className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3.5 py-2 text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-slate-400 mb-1.5 font-medium">Relationship *</label>
+                      <select
+                        value={formStudent.guardianRelationship}
+                        onChange={(e) => setFormStudent({ ...formStudent, guardianRelationship: e.target.value })}
+                        className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3 py-2 text-white"
+                      >
+                        <option value="Father">Father</option>
+                        <option value="Mother">Mother</option>
+                        <option value="Guardian">Guardian</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="border-t border-navy-600/60 pt-4 flex gap-2 justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setIsAddDrawerOpen(false)}
+                    className="px-4 py-2 bg-navy-800 text-white rounded-xl text-xs font-semibold hover:bg-navy-700 transition"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 bg-gold-400 text-navy-950 hover:bg-gold-500 rounded-xl text-xs font-bold transition shadow-md shadow-gold-400/10"
+                  >
+                    Enroll Student
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

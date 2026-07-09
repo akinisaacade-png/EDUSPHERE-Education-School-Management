@@ -1,0 +1,66 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,400&family=JetBrains+Mono:wght@400;500&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Playfair Display", Georgia, serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* Custom Color Theme Variables mapped to classes */
+  --color-navy-950: #060B1C;
+  --color-navy-900: #0A1330;
+  --color-navy-800: #10193F;
+  --color-navy-700: #182154;
+  --color-navy-600: #253070;
+
+  --color-gold-100: #FCEFC7;
+  --color-gold-400: #F4C24C;
+  --color-gold-500: #D9A521;
+
+  --color-slate-200: #E7EAF3;
+  --color-slate-400: #8C93B8;
+}
+
+/* Base resets & styles */
+body {
+  background-color: #060B1C;
+  color: #FFFFFF;
+  font-family: var(--font-sans);
+}
+
+.font-serif {
+  font-family: var(--font-serif);
+}
+
+/* Custom Scrollbar for Dark Premium Feel */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #060B1C;
+}
+::-webkit-scrollbar-thumb {
+  background: #182154;
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #F4C24C;
+}
+
+/* PDF Print styling classes */
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: white !important;
+    color: black !important;
+  }
+  .print-card {
+    background: white !important;
+    color: black !important;
+    border: 1px solid #ddd !important;
+    box-shadow: none !important;
+  }
+}

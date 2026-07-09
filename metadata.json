@@ -1,0 +1,6 @@
+{
+  "name": "EduSphere",
+  "description": "Comprehensive educational technology platform for modern schools. Manage students, staff, fees, attendance, exams, and parent communication in a unified interface.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
