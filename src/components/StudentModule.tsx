@@ -61,7 +61,7 @@ export default function StudentModule({
   userRole = 'Admin'
 }: StudentModuleProps) {
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
-  const [activeProfileTab, setActiveProfileTab] = useState<'info' | 'guardians' | 'attendance' | 'fees' | 'documents' | 'gamification' | 'learning_path'>('info');
+  const [activeProfileTab, setActiveProfileTab] = useState<'overview' | 'attendance' | 'fees' | 'exams' | 'documents' | 'gamification' | 'learning_path'>('overview');
 
   // Search & Filtering States
   const [searchQuery, setSearchQuery] = useState('');
@@ -125,6 +125,235 @@ export default function StudentModule({
       { subject: 'Studio Art & Creativity', score: Math.max(45, Math.min(100, 75 + (hash % 21))) },
       { subject: 'World History & Civilizations', score: Math.max(45, Math.min(100, 65 + (hash % 31))) }
     ];
+  };
+
+  // Bulk CSV & Export States/Functions
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [csvPreviewList, setCsvPreviewList] = useState<any[]>([]);
+
+  const handleCSVImport = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const text = e.target?.result as string;
+      if (!text) return;
+      
+      const lines = text.split('\n');
+      const importedList: any[] = [];
+      
+      // Assumes columns: Name, Email, Phone, Grade, Section, DOB, Status
+      for (let i = 1; i < lines.length; i++) {
+        const line = lines[i].trim();
+        if (!line) continue;
+        
+        const cols = line.split(',');
+        if (cols.length >= 4) {
+          importedList.push({
+            name: cols[0]?.replace(/"/g, '') || 'Imported Student',
+            email: cols[1]?.replace(/"/g, '') || 'imported@edusphere.edu',
+            phone: cols[2]?.replace(/"/g, '') || '555-0100',
+            gradeLevel: cols[3]?.replace(/"/g, '') || 'Grade 10',
+            section: cols[4]?.replace(/"/g, '') || 'A',
+            dob: cols[5]?.replace(/"/g, '') || '2010-01-01',
+            status: cols[6]?.replace(/"/g, '') || 'Active',
+            admissionNo: `ADM${Math.floor(100000 + Math.random() * 900000)}`,
+            enrollDate: new Date().toISOString().split('T')[0]
+          });
+        }
+      }
+      
+      if (importedList.length > 0) {
+        setCsvPreviewList(importedList);
+        setShowImportModal(true);
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  const exportToExcel = () => {
+    // Generate CSV content
+    const headers = ['Student ID', 'Name', 'Email', 'Phone', 'Grade', 'Class', 'Enrollment Date', 'Status', 'Attendance Rate', 'Fee Status'];
+    const rows = filteredStudents.map(s => [
+      s.admissionNo,
+      s.name,
+      s.email,
+      s.phone,
+      s.gradeLevel,
+      s.section,
+      s.enrollDate,
+      s.status,
+      `${s.attendanceRate}%`,
+      s.feeStatus
+    ]);
+    
+    const csvContent = "data:text/csv;charset=utf-8," 
+      + [headers.join(','), ...rows.map(e => e.map(val => `"${val}"`).join(","))].join("\n");
+      
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement("a");
+    link.setAttribute("href", encodedUri);
+    link.setAttribute("download", `student_directory_${new Date().toISOString().split('T')[0]}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  const exportToPDF = () => {
+    const doc = new jsPDF();
+    
+    doc.setFillColor(10, 19, 48);
+    doc.rect(0, 0, 210, 25, 'F');
+    doc.setFillColor(244, 194, 76);
+    doc.rect(0, 25, 210, 2, 'F');
+
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('Helvetica', 'bold');
+    doc.setFontSize(14);
+    doc.text('EDUSPHERE ACADEMY - STUDENT DIRECTORY', 15, 15);
+    doc.setFontSize(8);
+    doc.setFont('Helvetica', 'normal');
+    doc.text(`Generated on: ${new Date().toLocaleString()}`, 15, 21);
+
+    // Headers
+    doc.setFillColor(240, 244, 248);
+    doc.rect(10, 35, 190, 8, 'F');
+    
+    doc.setTextColor(10, 19, 48);
+    doc.setFont('Helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.text('Student ID', 12, 40);
+    doc.text('Name', 35, 40);
+    doc.text('Grade & Class', 75, 40);
+    doc.text('Enroll Date', 105, 40);
+    doc.text('Guardian', 130, 40);
+    doc.text('Fee Status', 165, 40);
+    doc.text('Attend %', 188, 40);
+
+    let currentY = 47;
+    doc.setFont('Helvetica', 'normal');
+    filteredStudents.slice(0, 25).forEach((s, idx) => {
+      if (idx % 2 === 1) {
+        doc.setFillColor(248, 250, 252);
+        doc.rect(10, currentY - 4, 190, 6, 'F');
+      }
+      const parent = guardians.find(g => g.studentIds.includes(s.id));
+      const guardianName = parent ? parent.name : 'N/A';
+
+      doc.text(s.admissionNo, 12, currentY);
+      doc.text(s.name.substring(0, 20), 35, currentY);
+      doc.text(`${s.gradeLevel} - ${s.section}`, 75, currentY);
+      doc.text(s.enrollDate, 105, currentY);
+      doc.text(guardianName.substring(0, 18), 130, currentY);
+      doc.text(s.feeStatus, 165, currentY);
+      doc.text(`${s.attendanceRate}%`, 188, currentY);
+      
+      currentY += 6;
+    });
+
+    if (filteredStudents.length > 25) {
+      doc.setFont('Helvetica', 'italic');
+      doc.setFontSize(7);
+      doc.text(`... and ${filteredStudents.length - 25} more students filtered.`, 15, currentY);
+    }
+
+    doc.save(`student_directory_${new Date().toISOString().split('T')[0]}.pdf`);
+  };
+
+  const handlePrint = () => {
+    window.print();
+  };
+
+  const generateReportCardPdf = (student: Student) => {
+    const doc = new jsPDF();
+    
+    doc.setFillColor(10, 19, 48);
+    doc.rect(0, 0, 210, 35, 'F');
+    doc.setFillColor(244, 194, 76);
+    doc.rect(0, 35, 210, 2.5, 'F');
+
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('Helvetica', 'bold');
+    doc.setFontSize(18);
+    doc.text('EDUSPHERE ACADEMY REPORT CARD', 15, 16);
+    doc.setFontSize(8);
+    doc.setFont('Helvetica', 'normal');
+    doc.text('OFFICIAL ACADEMIC ACHIEVEMENT RECORD', 15, 24);
+
+    // Info panel
+    doc.setFillColor(245, 247, 250);
+    doc.rect(15, 45, 180, 28, 'F');
+    doc.setTextColor(10, 19, 48);
+    doc.setFontSize(9);
+    doc.setFont('Helvetica', 'bold');
+    doc.text('Student Name:', 20, 51);
+    doc.setFont('Helvetica', 'normal');
+    doc.text(student.name, 50, 51);
+
+    doc.setFont('Helvetica', 'bold');
+    doc.text('Admission No:', 20, 59);
+    doc.setFont('Helvetica', 'normal');
+    doc.text(student.admissionNo, 50, 59);
+
+    doc.setFont('Helvetica', 'bold');
+    doc.text('Grade & Division:', 20, 67);
+    doc.setFont('Helvetica', 'normal');
+    doc.text(`${student.gradeLevel} - Section ${student.section}`, 50, 67);
+
+    doc.setFont('Helvetica', 'bold');
+    doc.text('Term Evaluation:', 115, 51);
+    doc.setFont('Helvetica', 'normal');
+    doc.text('Final Semester Grade', 145, 51);
+
+    doc.setFont('Helvetica', 'bold');
+    doc.text('Date Issued:', 115, 59);
+    doc.setFont('Helvetica', 'normal');
+    doc.text(new Date().toISOString().split('T')[0], 145, 59);
+
+    doc.setFont('Helvetica', 'bold');
+    doc.text('Attendance Rate:', 115, 67);
+    doc.setFont('Helvetica', 'normal');
+    doc.text(`${student.attendanceRate}%`, 145, 67);
+
+    // Table
+    doc.setFontSize(11);
+    doc.setFont('Helvetica', 'bold');
+    doc.text('Course Grades & Assessments', 15, 85);
+
+    doc.setFillColor(10, 19, 48);
+    doc.rect(15, 90, 180, 8, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFontSize(8);
+    doc.text('Subject', 20, 95);
+    doc.text('Marks', 120, 95);
+    doc.text('Status', 145, 95);
+    doc.text('Grade letter', 170, 95);
+
+    const grades = getStudentGrades(student);
+    let currY = 98;
+    doc.setTextColor(10, 19, 48);
+    grades.forEach((g, idx) => {
+      if (idx % 2 === 1) {
+        doc.setFillColor(245, 247, 250);
+        doc.rect(15, currY, 180, 8, 'F');
+      }
+      doc.setFont('Helvetica', 'normal');
+      doc.text(g.subject, 20, currY + 5);
+      doc.text(`${g.score}`, 120, currY + 5);
+      doc.text('Pass', 145, currY + 5);
+      const l = g.score >= 90 ? 'A' : g.score >= 80 ? 'B' : g.score >= 70 ? 'C' : 'D';
+      doc.setFont('Helvetica', 'bold');
+      doc.text(l, 170, currY + 5);
+      currY += 8;
+    });
+
+    doc.setFont('Helvetica', 'normal');
+    doc.setFontSize(7);
+    doc.text('Principal Signature: _______________________', 15, currY + 25);
+    doc.text('Class Teacher Signature: _________________', 115, currY + 25);
+
+    doc.save(`Report_Card_${student.name.replace(/\s+/g, '_')}.pdf`);
   };
 
   const handleAwardPoints = (studentId: string, pts: number, reason: string) => {
@@ -410,6 +639,10 @@ export default function StudentModule({
 
   const handleAddSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const mappedFeeStatus = 
+      formStudent.feePlan === 'Fully Paid' ? 'Paid' :
+      formStudent.feePlan === 'Half Payment Plan' ? 'Partial' : 'Overdue';
+
     onAddStudent({
       name: formStudent.name,
       email: formStudent.email,
@@ -420,7 +653,12 @@ export default function StudentModule({
       status: formStudent.status,
       photoUrl: formStudent.photoUrl,
       guardianIds: [], // handles creation internally
-      documents: []
+      documents: [],
+      guardianName: formStudent.guardianName,
+      guardianEmail: formStudent.guardianEmail,
+      guardianPhone: formStudent.guardianPhone,
+      guardianRelationship: formStudent.guardianRelationship,
+      feeStatus: mappedFeeStatus
     });
     setIsAddDrawerOpen(false);
     resetForm();
@@ -439,7 +677,8 @@ export default function StudentModule({
       guardianName: '',
       guardianEmail: '',
       guardianPhone: '',
-      guardianRelationship: 'Father'
+      guardianRelationship: 'Father',
+      feePlan: 'Deferred Payment Plan'
     });
   };
 
@@ -454,13 +693,25 @@ export default function StudentModule({
 
   // Searching & Filtering core logic
   const filteredStudents = localStudents.filter(student => {
+    const studentGuardians = guardians.filter(g => g.studentIds.includes(student.id));
     const matchesSearch = student.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
                           student.admissionNo.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                          student.email.toLowerCase().includes(searchQuery.toLowerCase());
+                          student.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                          studentGuardians.some(g => 
+                            g.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                            g.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                            g.phone.toLowerCase().includes(searchQuery.toLowerCase())
+                          );
     
     const matchesGrade = gradeFilter === 'All' || student.gradeLevel === gradeFilter;
     const matchesSection = sectionFilter === 'All' || student.section === sectionFilter;
-    const matchesStatus = statusFilter === 'All' || student.status === statusFilter;
+    
+    let matchesStatus = true;
+    if (statusFilter !== 'All') {
+      if (statusFilter === 'Active') matchesStatus = student.status === 'Active';
+      else if (statusFilter === 'Alumni') matchesStatus = student.status === 'Graduated';
+      else if (statusFilter === 'On Hold') matchesStatus = student.status === 'Inactive' || student.status === 'Suspended';
+    }
 
     return matchesSearch && matchesGrade && matchesSection && matchesStatus;
   }).sort((a, b) => {
@@ -537,12 +788,12 @@ export default function StudentModule({
 
           {/* Profile Details Tabs */}
           <div className="flex border-b border-navy-600/40 mb-6 overflow-x-auto scrollbar-hide">
-            {(['info', 'guardians', 'attendance', 'fees', 'documents', 'gamification', 'learning_path'] as const).map((tab) => {
+            {(['overview', 'attendance', 'fees', 'exams', 'documents', 'gamification', 'learning_path'] as const).map((tab) => {
               const label = 
-                tab === 'info' ? 'General Info' :
-                tab === 'guardians' ? 'Guardians' :
+                tab === 'overview' ? 'Overview' :
                 tab === 'attendance' ? 'Attendance' :
-                tab === 'fees' ? 'Fees' :
+                tab === 'fees' ? 'Fees & Invoices' :
+                tab === 'exams' ? 'Exams & Report Cards' :
                 tab === 'documents' ? 'Documents' :
                 tab === 'gamification' ? 'Gamification' :
                 'AI Learning Path';
@@ -565,58 +816,64 @@ export default function StudentModule({
 
           {/* Tab Contents */}
           <div className="space-y-4">
-            {activeProfileTab === 'info' && (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 bg-navy-900/40 p-4 rounded-xl border border-navy-600/40">
-                <div className="space-y-3">
-                  <h4 className="text-xs font-semibold text-slate-400 uppercase tracking-wider font-mono">Personal Information</h4>
-                  <div className="grid grid-cols-2 gap-2 text-xs">
-                    <span className="text-slate-400">Full Name:</span>
-                    <span className="text-white font-medium">{selectedStudent.name}</span>
-                    <span className="text-slate-400">Email Address:</span>
-                    <span className="text-white font-medium">{selectedStudent.email}</span>
-                    <span className="text-slate-400">Contact Phone:</span>
-                    <span className="text-white font-medium">{selectedStudent.phone}</span>
-                    <span className="text-slate-400">Date of Birth:</span>
-                    <span className="text-white font-medium font-mono">{selectedStudent.dob}</span>
-                  </div>
-                </div>
-
-                <div className="space-y-3">
-                  <h4 className="text-xs font-semibold text-slate-400 uppercase tracking-wider font-mono">Schooling Enrolment</h4>
-                  <div className="grid grid-cols-2 gap-2 text-xs">
-                    <span className="text-slate-400">Class Level:</span>
-                    <span className="text-white font-medium">{selectedStudent.gradeLevel}</span>
-                    <span className="text-slate-400">Class Division:</span>
-                    <span className="text-white font-medium">Section {selectedStudent.section}</span>
-                    <span className="text-slate-400">Admission No:</span>
-                    <span className="text-white font-medium font-mono">{selectedStudent.admissionNo}</span>
-                    <span className="text-slate-400">Enrolment Date:</span>
-                    <span className="text-white font-medium font-mono">{selectedStudent.enrollDate}</span>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {activeProfileTab === 'guardians' && (
-              <div className="space-y-4">
-                {guardians
-                  .filter(g => g.studentIds.includes(selectedStudent.id))
-                  .map(guardian => (
-                    <div key={guardian.id} className="p-4 bg-navy-900/40 rounded-xl border border-navy-600/40 grid grid-cols-1 md:grid-cols-2 gap-4">
-                      <div>
-                        <span className="text-[10px] font-bold text-gold-400 px-2 py-0.5 bg-gold-400/10 border border-gold-400/20 rounded uppercase">
-                          {guardian.relationship}
-                        </span>
-                        <h4 className="font-serif font-semibold text-white mt-2">{guardian.name}</h4>
-                        <p className="text-xs text-slate-400 mt-0.5">Emergency Contact: {guardian.emergencyContact ? '🟢 Yes' : '🔴 No'}</p>
-                      </div>
-                      <div className="space-y-1.5 text-xs text-slate-300">
-                        <p><strong className="text-slate-400">Email:</strong> {guardian.email}</p>
-                        <p><strong className="text-slate-400">Phone:</strong> {guardian.phone}</p>
-                        <p><strong className="text-slate-400">Address/Contact:</strong> {guardian.contactInfo}</p>
-                      </div>
+            {activeProfileTab === 'overview' && (
+              <div className="space-y-6">
+                {/* Unified Info & Guardians */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 bg-navy-900/40 p-5 rounded-xl border border-navy-600/40">
+                  <div className="space-y-3">
+                    <h4 className="text-xs font-semibold text-gold-400 uppercase tracking-wider font-mono">Personal Information</h4>
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      <span className="text-slate-400">Full Name:</span>
+                      <span className="text-white font-medium">{selectedStudent.name}</span>
+                      <span className="text-slate-400">Email Address:</span>
+                      <span className="text-white font-medium">{selectedStudent.email}</span>
+                      <span className="text-slate-400">Contact Phone:</span>
+                      <span className="text-white font-medium">{selectedStudent.phone}</span>
+                      <span className="text-slate-400">Date of Birth:</span>
+                      <span className="text-white font-medium font-mono">{selectedStudent.dob}</span>
                     </div>
-                  ))}
+                  </div>
+
+                  <div className="space-y-3">
+                    <h4 className="text-xs font-semibold text-gold-400 uppercase tracking-wider font-mono">Schooling Enrolment</h4>
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      <span className="text-slate-400">Class Level:</span>
+                      <span className="text-white font-medium">{selectedStudent.gradeLevel}</span>
+                      <span className="text-slate-400">Class Division:</span>
+                      <span className="text-white font-medium">Section {selectedStudent.section}</span>
+                      <span className="text-slate-400">Admission No:</span>
+                      <span className="text-white font-medium font-mono">{selectedStudent.admissionNo}</span>
+                      <span className="text-slate-400">Enrolment Date:</span>
+                      <span className="text-white font-medium font-mono">{selectedStudent.enrollDate}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  <h4 className="text-xs font-semibold text-slate-400 uppercase tracking-wider font-mono px-1">Linked Guardians / Parents</h4>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {guardians
+                      .filter(g => g.studentIds.includes(selectedStudent.id))
+                      .map(guardian => (
+                        <div key={guardian.id} className="p-4 bg-navy-900/40 rounded-xl border border-navy-600/40">
+                          <div className="flex items-center justify-between">
+                            <h4 className="font-serif font-semibold text-white">{guardian.name}</h4>
+                            <span className="text-[9px] font-bold text-gold-400 px-2 py-0.5 bg-gold-400/10 border border-gold-400/20 rounded uppercase">
+                              {guardian.relationship}
+                            </span>
+                          </div>
+                          <div className="space-y-1.5 text-xs text-slate-300 mt-3">
+                            <p><strong className="text-slate-400 font-normal">Email:</strong> {guardian.email}</p>
+                            <p><strong className="text-slate-400 font-normal">Phone:</strong> {guardian.phone}</p>
+                            <p><strong className="text-slate-400 font-normal">Emergency Contact:</strong> {guardian.emergencyContact ? '🟢 Active' : '🔴 No'}</p>
+                          </div>
+                        </div>
+                      ))}
+                    {guardians.filter(g => g.studentIds.includes(selectedStudent.id)).length === 0 && (
+                      <p className="text-xs text-slate-500 py-2">No linked guardians found.</p>
+                    )}
+                  </div>
+                </div>
               </div>
             )}
 
@@ -628,63 +885,162 @@ export default function StudentModule({
                 </div>
                 <div className="p-3 bg-navy-950 rounded-lg text-xs border border-navy-600/40 flex items-center justify-between">
                   <span>Daily check logs:</span>
-                  <span className="text-emerald-400">🟢 100% attendance on last term classes.</span>
+                  <span className="text-emerald-400">🟢 Excellent! 100% attendance on last term classes.</span>
                 </div>
               </div>
             )}
 
             {activeProfileTab === 'fees' && (
               <div className="space-y-4">
-                {invoices
-                  .filter(inv => inv.studentId === selectedStudent.id)
-                  .map(invoice => (
-                    <div key={invoice.id} className="p-4 bg-navy-900/40 rounded-xl border border-navy-600/40 flex items-center justify-between">
-                      <div>
-                        <p className="text-xs text-slate-400 font-mono">Invoice #{invoice.id}</p>
-                        <h4 className="text-sm font-bold text-white mt-1">Total Fee Outstanding: ${invoice.balance.toLocaleString()}</h4>
-                        <p className="text-[11px] text-slate-400">Due date: {invoice.dueDate}</p>
+                <div className="p-4 bg-navy-900/40 rounded-xl border border-navy-600/40">
+                  <h4 className="text-xs font-semibold text-gold-400 uppercase tracking-wider font-mono mb-3">Fee Status Overview</h4>
+                  <div className="flex items-center justify-between text-xs text-white">
+                    <span>Account Balance Status:</span>
+                    <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                      selectedStudent.feeStatus === 'Paid' ? 'bg-emerald-400/10 text-emerald-400 border border-emerald-400/20' :
+                      selectedStudent.feeStatus === 'Partial' ? 'bg-amber-400/10 text-amber-400 border border-amber-400/20' :
+                      'bg-red-400/10 text-red-400 border border-red-400/20'
+                    }`}>
+                      {selectedStudent.feeStatus}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  {invoices
+                    .filter(inv => inv.studentId === selectedStudent.id)
+                    .map(invoice => (
+                      <div key={invoice.id} className="p-4 bg-navy-900/40 rounded-xl border border-navy-600/40 flex items-center justify-between">
+                        <div>
+                          <p className="text-xs text-slate-400 font-mono">Invoice #{invoice.id} - {invoice.items?.[0]?.label || 'Tuition Fee'}</p>
+                          <h4 className="text-sm font-bold text-white mt-1">Outstanding Balance: ${invoice.balance.toLocaleString()}</h4>
+                          <p className="text-[11px] text-slate-400">Due date: {invoice.dueDate}</p>
+                        </div>
+                        <span className={`text-xs font-bold px-2.5 py-1 rounded-full uppercase ${
+                          invoice.status === 'Paid' ? 'bg-emerald-400/10 text-emerald-400 border border-emerald-400/20' :
+                          invoice.status === 'Partial' ? 'bg-amber-400/10 text-amber-400 border border-amber-400/20' :
+                          'bg-red-400/10 text-red-400 border border-red-400/20'
+                        }`}>
+                          {invoice.status}
+                        </span>
                       </div>
-                      <span className={`text-xs font-bold px-2.5 py-1 rounded-full uppercase ${
-                        invoice.status === 'Paid' ? 'bg-emerald-400/10 text-emerald-400 border border-emerald-400/20' :
-                        invoice.status === 'Partial' ? 'bg-amber-400/10 text-amber-400 border border-amber-400/20' :
-                        'bg-red-400/10 text-red-400 border border-red-400/20'
-                      }`}>
-                        {invoice.status}
-                      </span>
+                    ))}
+                  {invoices.filter(inv => inv.studentId === selectedStudent.id).length === 0 && (
+                    <div className="p-4 bg-navy-900/20 rounded-xl border border-navy-600/20 text-center text-xs text-slate-400">
+                      No invoices recorded for this student.
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {activeProfileTab === 'exams' && (
+              <div className="space-y-5 bg-navy-900/40 p-5 rounded-xl border border-navy-600/40">
+                <div className="flex items-center justify-between pb-2 border-b border-navy-600/40">
+                  <div>
+                    <h4 className="text-xs font-semibold text-gold-400 uppercase tracking-wider font-mono">Exams & Academic Report Cards</h4>
+                    <p className="text-[10px] text-slate-400 mt-1">Official scores secured during current term assessments.</p>
+                  </div>
+                  <button
+                    onClick={() => generateReportCardPdf(selectedStudent)}
+                    className="px-3.5 py-1.5 bg-gold-400 text-navy-950 hover:bg-gold-500 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-md shadow-gold-400/10"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Download Report Card (PDF)
+                  </button>
+                </div>
+
+                <div className="space-y-2.5">
+                  {getStudentGrades(selectedStudent).map((g, idx) => (
+                    <div key={idx} className="p-3 bg-navy-950 rounded-xl border border-navy-600/40 flex items-center justify-between text-xs">
+                      <div>
+                        <span className="text-[10px] font-mono text-slate-500 uppercase">Course Assessment</span>
+                        <h5 className="font-semibold text-white mt-0.5">{g.subject}</h5>
+                      </div>
+                      <div className="flex items-center gap-4 font-mono">
+                        <div className="text-right">
+                          <span className="text-[10px] text-slate-400 block">SCORE</span>
+                          <span className="text-white font-bold">{g.score} / 100</span>
+                        </div>
+                        <div className="text-center bg-navy-900 px-2.5 py-1 rounded-lg border border-navy-600">
+                          <span className="text-[9px] text-slate-500 block">GRADE</span>
+                          <span className="text-gold-400 font-bold">{g.score >= 90 ? 'A' : g.score >= 80 ? 'B' : g.score >= 70 ? 'C' : 'D'}</span>
+                        </div>
+                      </div>
                     </div>
                   ))}
+                </div>
               </div>
             )}
 
             {activeProfileTab === 'documents' && (
               <div className="space-y-4 bg-navy-900/40 p-4 rounded-xl border border-navy-600/40">
                 <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-semibold text-slate-400 uppercase tracking-wider font-mono">Official Student Documents</h4>
+                  <h4 className="text-xs font-semibold text-slate-400 uppercase tracking-wider font-mono font-medium">Official Student Documents</h4>
                   <button className="px-3 py-1 bg-navy-800 text-white border border-navy-600 rounded-lg hover:bg-navy-900 transition flex items-center gap-1.5 text-xs font-medium cursor-pointer">
                     <Upload className="h-3.5 w-3.5 text-gold-400" />
                     Upload File
                   </button>
                 </div>
                 <div className="space-y-2">
-                  {selectedStudent.documents.length > 0 ? (
-                    selectedStudent.documents.map(doc => (
-                      <div key={doc.id} className="p-3 bg-navy-950 rounded-xl border border-navy-600/40 flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <FileText className="h-4 w-4 text-gold-400" />
-                          <div>
-                            <p className="text-xs font-medium text-white">{doc.name}</p>
-                            <span className="text-[10px] text-slate-400 font-mono">Uploaded: {doc.uploadedAt}</span>
-                          </div>
-                        </div>
-                        <button className="text-xs text-slate-400 hover:text-white flex items-center gap-1">
-                          <Download className="h-3.5 w-3.5" />
-                          Download
-                        </button>
+                  {/* Default structured official documents */}
+                  <div className="p-3 bg-navy-950 rounded-xl border border-navy-600/40 flex items-center justify-between text-xs">
+                    <div className="flex items-center gap-2">
+                      <FileText className="h-4 w-4 text-rose-400" />
+                      <div>
+                        <p className="font-semibold text-white">Birth_Certificate.pdf</p>
+                        <span className="text-[9px] text-slate-500 font-mono">Verified • Primary Document</span>
                       </div>
-                    ))
-                  ) : (
-                    <p className="text-xs text-slate-400 text-center py-4">No documents uploaded yet.</p>
-                  )}
+                    </div>
+                    <button className="text-slate-400 hover:text-white flex items-center gap-1 font-semibold text-[11px] cursor-pointer">
+                      <Download className="h-3.5 w-3.5" />
+                      Download
+                    </button>
+                  </div>
+
+                  <div className="p-3 bg-navy-950 rounded-xl border border-navy-600/40 flex items-center justify-between text-xs">
+                    <div className="flex items-center gap-2">
+                      <FileText className="h-4 w-4 text-blue-400" />
+                      <div>
+                        <p className="font-semibold text-white">National_ID_Passport.pdf</p>
+                        <span className="text-[9px] text-slate-500 font-mono">Verified • Government Issued</span>
+                      </div>
+                    </div>
+                    <button className="text-slate-400 hover:text-white flex items-center gap-1 font-semibold text-[11px] cursor-pointer">
+                      <Download className="h-3.5 w-3.5" />
+                      Download
+                    </button>
+                  </div>
+
+                  <div className="p-3 bg-navy-950 rounded-xl border border-navy-600/40 flex items-center justify-between text-xs">
+                    <div className="flex items-center gap-2">
+                      <FileText className="h-4 w-4 text-emerald-400" />
+                      <div>
+                        <p className="font-semibold text-white">Academic_Transcripts_Historical.pdf</p>
+                        <span className="text-[9px] text-slate-500 font-mono">Uploaded • Prior Term Transcript</span>
+                      </div>
+                    </div>
+                    <button className="text-slate-400 hover:text-white flex items-center gap-1 font-semibold text-[11px] cursor-pointer">
+                      <Download className="h-3.5 w-3.5" />
+                      Download
+                    </button>
+                  </div>
+
+                  {selectedStudent.documents.map(doc => (
+                    <div key={doc.id} className="p-3 bg-navy-950 rounded-xl border border-navy-600/40 flex items-center justify-between text-xs">
+                      <div className="flex items-center gap-2">
+                        <FileText className="h-4 w-4 text-gold-400" />
+                        <div>
+                          <p className="font-semibold text-white">{doc.name}</p>
+                          <span className="text-[10px] text-slate-400 font-mono">Uploaded: {doc.uploadedAt}</span>
+                        </div>
+                      </div>
+                      <button className="text-slate-400 hover:text-white flex items-center gap-1 font-semibold text-[11px] cursor-pointer">
+                        <Download className="h-3.5 w-3.5" />
+                        Download
+                      </button>
+                    </div>
+                  ))}
                 </div>
               </div>
             )}
@@ -1192,26 +1548,65 @@ export default function StudentModule({
                 <select
                   value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value)}
-                  className="bg-navy-950 border border-navy-600 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none"
+                  className="bg-navy-950 border border-navy-600 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-gold-400"
                 >
                   <option value="All">All</option>
                   <option value="Active">Active</option>
-                  <option value="Suspended">Suspended</option>
+                  <option value="Alumni">Alumni</option>
+                  <option value="On Hold">On Hold</option>
                 </select>
               </div>
             </div>
 
-            {/* Actions: Add Student & Bulk Delete */}
-            <div className="flex items-center gap-2 w-full md:w-auto justify-end">
+            {/* Actions: Add Student, Bulk Import, Exports & Bulk Delete */}
+            <div className="flex flex-wrap items-center gap-2 w-full md:w-auto justify-end">
               {selectedIds.length > 0 && (
                 <button
                   onClick={() => setShowConfirmModal(true)}
-                  className="px-3.5 py-2 bg-red-400/15 border border-red-400/35 text-red-400 hover:bg-red-400/25 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"
+                  className="px-3 py-1.5 bg-red-400/15 border border-red-400/35 text-red-400 hover:bg-red-400/25 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"
                 >
                   <Trash2 className="h-4 w-4" />
                   Delete Selected ({selectedIds.length})
                 </button>
               )}
+
+              {/* Bulk Import */}
+              <label className="px-3 py-2 bg-navy-900 border border-navy-600 rounded-xl text-xs text-white hover:bg-navy-950 flex items-center gap-1.5 font-semibold cursor-pointer transition">
+                <Upload className="h-3.5 w-3.5 text-gold-400" />
+                <span>Bulk Import</span>
+                <input
+                  type="file"
+                  accept=".csv,.txt"
+                  onChange={handleCSVImport}
+                  className="hidden"
+                />
+              </label>
+
+              {/* Export Dropdown Options */}
+              <div className="flex items-center gap-1 bg-navy-900 border border-navy-600 rounded-xl p-0.5">
+                <button
+                  onClick={exportToExcel}
+                  className="p-1.5 hover:bg-navy-950 text-slate-300 hover:text-white rounded-lg transition"
+                  title="Export to Excel / CSV"
+                >
+                  <FileText className="h-3.5 w-3.5 text-emerald-400" />
+                </button>
+                <button
+                  onClick={exportToPDF}
+                  className="p-1.5 hover:bg-navy-950 text-slate-300 hover:text-white rounded-lg transition"
+                  title="Export to PDF"
+                >
+                  <Download className="h-3.5 w-3.5 text-rose-400" />
+                </button>
+                <button
+                  onClick={handlePrint}
+                  className="p-1.5 hover:bg-navy-950 text-slate-300 hover:text-white rounded-lg transition"
+                  title="Print Directory"
+                >
+                  <Printer className="h-3.5 w-3.5 text-cyan-400" />
+                </button>
+              </div>
+
               <button
                 onClick={() => setIsAddDrawerOpen(true)}
                 className="px-4 py-2 bg-gold-400 text-navy-950 hover:bg-gold-500 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-md shadow-gold-400/10"
@@ -1429,6 +1824,85 @@ export default function StudentModule({
         </div>
       )}
 
+      {/* CSV Import Preview Modal */}
+      {showImportModal && (
+        <div className="fixed inset-0 bg-navy-950/80 backdrop-blur-sm flex items-center justify-center z-50 no-print">
+          <div className="bg-navy-900 border border-navy-600 rounded-2xl max-w-2xl w-full p-6 space-y-4 shadow-2xl">
+            <div className="flex justify-between items-center border-b border-navy-600/60 pb-2">
+              <h3 className="font-serif text-lg font-bold text-white flex items-center gap-2">
+                <Upload className="h-5 w-5 text-gold-400" />
+                Preview Imported Student Records
+              </h3>
+              <button 
+                onClick={() => { setShowImportModal(false); setCsvPreviewList([]); }}
+                className="text-slate-400 hover:text-white"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            
+            <p className="text-xs text-slate-300">
+              We parsed <strong>{csvPreviewList.length}</strong> student records from your file. Please verify them below before finishing enrolment.
+            </p>
+
+            <div className="max-h-60 overflow-y-auto border border-navy-600/40 rounded-xl">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="bg-navy-950 text-slate-400 font-mono uppercase tracking-wider border-b border-navy-600">
+                    <th className="p-2.5">Name</th>
+                    <th className="p-2.5">Email</th>
+                    <th className="p-2.5">Grade</th>
+                    <th className="p-2.5">Division</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-navy-600/30 text-white">
+                  {csvPreviewList.map((row, idx) => (
+                    <tr key={idx} className="hover:bg-navy-850/40">
+                      <td className="p-2.5 font-medium">{row.name}</td>
+                      <td className="p-2.5 font-mono text-slate-300">{row.email}</td>
+                      <td className="p-2.5">{row.gradeLevel}</td>
+                      <td className="p-2.5">Section {row.section}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="flex gap-2 justify-end pt-2 border-t border-navy-600/40">
+              <button
+                onClick={() => {
+                  setShowImportModal(false);
+                  setCsvPreviewList([]);
+                }}
+                className="px-4 py-2 bg-navy-800 hover:bg-navy-700 text-white rounded-xl text-xs font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => {
+                  csvPreviewList.forEach(student => {
+                    onAddStudent({
+                      ...student,
+                      guardianName: 'Imported Guardian',
+                      guardianEmail: 'guardian@imported.edu',
+                      guardianPhone: '555-0100',
+                      guardianRelationship: 'Guardian',
+                      feePlan: 'Deferred Payment Plan'
+                    });
+                  });
+                  setShowImportModal(false);
+                  setCsvPreviewList([]);
+                  alert(`Successfully enrolled ${csvPreviewList.length} imported students!`);
+                }}
+                className="px-5 py-2 bg-gold-400 hover:bg-gold-500 text-navy-950 rounded-xl text-xs font-bold cursor-pointer transition shadow-lg shadow-gold-400/15"
+              >
+                Confirm Bulk Enrolment
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ADD STUDENT SLIDE-OVER DRAWER */}
       {isAddDrawerOpen && (
         <div className="fixed inset-0 bg-navy-950/70 backdrop-blur-sm z-40 flex justify-end">
@@ -1544,6 +2018,19 @@ export default function StudentModule({
                       />
                     </div>
                     <div>
+                      <label className="block text-slate-400 mb-1.5 font-medium">Guardian Phone *</label>
+                      <input
+                        type="text"
+                        required
+                        value={formStudent.guardianPhone}
+                        onChange={(e) => setFormStudent({ ...formStudent, guardianPhone: e.target.value })}
+                        placeholder="+1 (555) 999-8888"
+                        className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3.5 py-2 text-white"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
                       <label className="block text-slate-400 mb-1.5 font-medium">Relationship *</label>
                       <select
                         value={formStudent.guardianRelationship}
@@ -1553,6 +2040,18 @@ export default function StudentModule({
                         <option value="Father">Father</option>
                         <option value="Mother">Mother</option>
                         <option value="Guardian">Guardian</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-slate-400 mb-1.5 font-medium">Academic Fee Plan *</label>
+                      <select
+                        value={formStudent.feePlan || 'Deferred Payment Plan'}
+                        onChange={(e) => setFormStudent({ ...formStudent, feePlan: e.target.value })}
+                        className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3 py-2 text-gold-400 font-bold"
+                      >
+                        <option value="Fully Paid">Fully Paid (Paid)</option>
+                        <option value="Half Payment Plan">Half Payment Plan (Partial)</option>
+                        <option value="Deferred Payment Plan">Deferred Payment Plan (Overdue)</option>
                       </select>
                     </div>
                   </div>

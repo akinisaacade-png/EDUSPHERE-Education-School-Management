@@ -1,5 +1,21 @@
 import React, { useState } from 'react';
-import { Search, Briefcase, Plus, Edit2, Trash, Mail, Phone, Clock, FileText, X } from 'lucide-react';
+import { 
+  Search, 
+  Briefcase, 
+  Plus, 
+  Edit2, 
+  Trash2, 
+  Mail, 
+  Phone, 
+  Clock, 
+  FileText, 
+  X, 
+  Eye, 
+  CheckCircle, 
+  AlertCircle,
+  TrendingUp,
+  UserCheck
+} from 'lucide-react';
 import { Teacher } from '../types';
 
 interface TeacherModuleProps {
@@ -17,9 +33,14 @@ export default function TeacherModule({
 }: TeacherModuleProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [deptFilter, setDeptFilter] = useState('All');
+  const [roleFilter, setRoleFilter] = useState('All');
+  const [statusFilter, setStatusFilter] = useState('All');
+  
   const [selectedTeacher, setSelectedTeacher] = useState<Teacher | null>(null);
   
-  const [isAddDrawerOpen, setIsAddDrawerOpen] = useState(false);
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [editingTeacher, setEditingTeacher] = useState<Teacher | null>(null);
+
   const [formTeacher, setFormTeacher] = useState({
     name: '',
     email: '',
@@ -27,35 +48,37 @@ export default function TeacherModule({
     department: 'Mathematics',
     subjects: '',
     qualifications: '',
-    employmentStatus: 'Full-Time' as const,
-    avatarUrl: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?q=80&w=150&auto=format&fit=crop'
+    employmentStatus: 'Full-Time' as 'Full-Time' | 'Part-Time' | 'Contract',
+    role: 'Teacher' as 'Teacher' | 'Admin' | 'Support',
+    status: 'Active' as 'Active' | 'On Leave' | 'Former',
+    payrollStatus: 'Paid' as 'Paid' | 'Pending' | 'Processing',
+    salary: 4500,
+    avatarUrl: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?q=80&w=150&auto=format&fit=crop'
   });
 
-  const departments = ['All', 'Mathematics', 'Science', 'Humanities & English', 'Arts & Music', 'Languages'];
+  const departments = ['All', 'Mathematics', 'Science', 'Humanities & English', 'Arts & Music', 'Languages', 'Administration', 'Support Services'];
+  const roles = ['All', 'Teacher', 'Admin', 'Support'];
+  const statuses = ['All', 'Active', 'On Leave', 'Former'];
 
   const filteredTeachers = teachers.filter(teacher => {
     const matchesSearch = teacher.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
                           teacher.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                          teacher.employeeNo.toLowerCase().includes(searchQuery.toLowerCase());
+                          teacher.employeeNo.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                          teacher.phone.includes(searchQuery);
+    
     const matchesDept = deptFilter === 'All' || teacher.department === deptFilter;
-    return matchesSearch && matchesDept;
+    
+    const tRole = (teacher as any).role || 'Teacher';
+    const matchesRole = roleFilter === 'All' || tRole === roleFilter;
+
+    const tStatus = (teacher as any).status || 'Active';
+    const matchesStatus = statusFilter === 'All' || tStatus === statusFilter;
+
+    return matchesSearch && matchesDept && matchesRole && matchesStatus;
   });
 
-  const handleAddSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    onAddTeacher({
-      name: formTeacher.name,
-      email: formTeacher.email,
-      phone: formTeacher.phone,
-      department: formTeacher.department,
-      subjects: formTeacher.subjects.split(',').map(s => s.trim()),
-      classIds: [],
-      qualifications: formTeacher.qualifications.split(',').map(q => q.trim()),
-      employmentStatus: formTeacher.employmentStatus,
-      hireDate: new Date().toISOString().split('T')[0],
-      avatarUrl: formTeacher.avatarUrl
-    });
-    setIsAddDrawerOpen(false);
+  const handleOpenAdd = () => {
+    setEditingTeacher(null);
     setFormTeacher({
       name: '',
       email: '',
@@ -64,8 +87,70 @@ export default function TeacherModule({
       subjects: '',
       qualifications: '',
       employmentStatus: 'Full-Time',
-      avatarUrl: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?q=80&w=150&auto=format&fit=crop'
+      role: 'Teacher',
+      status: 'Active',
+      payrollStatus: 'Paid',
+      salary: 4500,
+      avatarUrl: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?q=80&w=150&auto=format&fit=crop'
     });
+    setIsDrawerOpen(true);
+  };
+
+  const handleOpenEdit = (teacher: Teacher, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setEditingTeacher(teacher);
+    setFormTeacher({
+      name: teacher.name,
+      email: teacher.email,
+      phone: teacher.phone,
+      department: teacher.department,
+      subjects: teacher.subjects.join(', '),
+      qualifications: teacher.qualifications.join(', '),
+      employmentStatus: teacher.employmentStatus,
+      role: (teacher as any).role || 'Teacher',
+      status: (teacher as any).status || 'Active',
+      payrollStatus: (teacher as any).payrollStatus || 'Paid',
+      salary: (teacher as any).salary || 4500,
+      avatarUrl: teacher.avatarUrl || 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?q=80&w=150&auto=format&fit=crop'
+    });
+    setIsDrawerOpen(true);
+  };
+
+  const handleFormSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (editingTeacher) {
+      onEditTeacher({
+        ...editingTeacher,
+        name: formTeacher.name,
+        email: formTeacher.email,
+        phone: formTeacher.phone,
+        department: formTeacher.department,
+        subjects: formTeacher.subjects.split(',').map(s => s.trim()).filter(Boolean),
+        qualifications: formTeacher.qualifications.split(',').map(q => q.trim()).filter(Boolean),
+        employmentStatus: formTeacher.employmentStatus,
+        role: formTeacher.role,
+        status: formTeacher.status,
+        payrollStatus: formTeacher.payrollStatus,
+        salary: Number(formTeacher.salary)
+      } as any);
+    } else {
+      onAddTeacher({
+        name: formTeacher.name,
+        email: formTeacher.email,
+        phone: formTeacher.phone,
+        department: formTeacher.department,
+        subjects: formTeacher.subjects.split(',').map(s => s.trim()).filter(Boolean),
+        classIds: [],
+        qualifications: formTeacher.qualifications.split(',').map(q => q.trim()).filter(Boolean),
+        employmentStatus: formTeacher.employmentStatus,
+        role: formTeacher.role,
+        status: formTeacher.status,
+        payrollStatus: formTeacher.payrollStatus,
+        salary: Number(formTeacher.salary),
+        avatarUrl: formTeacher.avatarUrl
+      });
+    }
+    setIsDrawerOpen(false);
   };
 
   return (
@@ -75,9 +160,9 @@ export default function TeacherModule({
         <div className="bg-navy-800 border border-navy-600 rounded-2xl p-6">
           <button
             onClick={() => setSelectedTeacher(null)}
-            className="mb-4 text-xs text-gold-400 hover:text-gold-500 font-semibold cursor-pointer"
+            className="mb-4 text-xs text-gold-400 hover:text-gold-500 font-semibold cursor-pointer flex items-center gap-1.5"
           >
-            ← Back to Teachers Directory
+            ← Back to Staff Directory
           </button>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -87,18 +172,32 @@ export default function TeacherModule({
                 src={selectedTeacher.avatarUrl}
                 alt={selectedTeacher.name}
                 referrerPolicy="no-referrer"
-                className="h-24 w-24 rounded-full object-cover border-2 border-gold-400"
+                className="h-24 w-24 rounded-full object-cover border-2 border-gold-400 shadow-lg"
               />
               <h3 className="font-serif text-xl font-bold text-white mt-4">{selectedTeacher.name}</h3>
               <p className="text-xs text-gold-400 font-mono mt-1">{selectedTeacher.employeeNo}</p>
-              <span className="text-[10px] uppercase font-bold bg-navy-700 text-slate-300 border border-navy-600 px-3 py-1 rounded-full mt-3">
-                {selectedTeacher.employmentStatus} Staff
-              </span>
+              
+              <div className="flex gap-2 mt-3">
+                <span className="text-[9px] uppercase font-bold bg-navy-700 text-slate-300 border border-navy-600 px-2.5 py-0.5 rounded-full">
+                  {(selectedTeacher as any).role || 'Teacher'}
+                </span>
+                <span className={`text-[9px] uppercase font-bold px-2.5 py-0.5 rounded-full ${
+                  ((selectedTeacher as any).status || 'Active') === 'Active' ? 'bg-emerald-400/10 text-emerald-400 border border-emerald-400/20' :
+                  ((selectedTeacher as any).status || 'Active') === 'On Leave' ? 'bg-amber-400/10 text-amber-400 border border-amber-400/20' :
+                  'bg-red-400/10 text-red-400 border border-red-400/20'
+                }`}>
+                  {(selectedTeacher as any).status || 'Active'}
+                </span>
+              </div>
 
               <div className="w-full border-t border-navy-600/40 mt-5 pt-4 space-y-2.5 text-xs text-slate-300 text-left">
                 <p className="flex items-center gap-2"><Mail className="h-4 w-4 text-slate-400" /> {selectedTeacher.email}</p>
                 <p className="flex items-center gap-2"><Phone className="h-4 w-4 text-slate-400" /> {selectedTeacher.phone}</p>
                 <p className="flex items-center gap-2"><Clock className="h-4 w-4 text-slate-400" /> Hired on {selectedTeacher.hireDate}</p>
+                <p className="flex items-center gap-2">
+                  <TrendingUp className="h-4 w-4 text-slate-400" /> 
+                  Salary Base: <strong className="text-white font-mono">${((selectedTeacher as any).salary || 4500).toLocaleString()}/mo</strong>
+                </p>
               </div>
             </div>
 
@@ -110,17 +209,23 @@ export default function TeacherModule({
                   {selectedTeacher.qualifications.map((q, i) => (
                     <li key={i}>{q}</li>
                   ))}
+                  {selectedTeacher.qualifications.length === 0 && (
+                    <li className="text-slate-500 italic">No formal academic credentials registered.</li>
+                  )}
                 </ul>
               </div>
 
               <div className="bg-navy-900/40 border border-navy-600/40 p-5 rounded-xl space-y-4">
-                <h4 className="text-sm font-serif font-bold text-white border-b border-navy-600 pb-2">Assigned Subject Courses</h4>
+                <h4 className="text-sm font-serif font-bold text-white border-b border-navy-600 pb-2">Assigned Responsibilities & Courses</h4>
                 <div className="flex flex-wrap gap-2">
                   {selectedTeacher.subjects.map((sub, i) => (
                     <span key={i} className="px-3 py-1 bg-gold-400/10 border border-gold-400/20 text-gold-400 rounded-lg text-xs font-semibold">
                       {sub}
                     </span>
                   ))}
+                  {selectedTeacher.subjects.length === 0 && (
+                    <span className="text-slate-500 text-xs italic">No courses currently assigned.</span>
+                  )}
                 </div>
               </div>
             </div>
@@ -128,20 +233,21 @@ export default function TeacherModule({
         </div>
       ) : (
         <div className="space-y-6">
-          {/* Controls */}
+          {/* Controls Bar */}
           <div className="bg-navy-800 border border-navy-600 rounded-2xl p-4 flex flex-col md:flex-row gap-4 items-center justify-between">
             <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
               <div className="relative w-full md:w-60">
                 <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
                 <input
                   type="text"
-                  placeholder="Search staff members..."
+                  placeholder="Search staff, ID, or phone..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className="w-full bg-navy-950 border border-navy-600 rounded-xl py-2 pl-9 pr-4 text-xs text-white"
                 />
               </div>
 
+              {/* Dept filter */}
               <div className="flex items-center gap-1">
                 <span className="text-[10px] text-slate-400 font-mono font-medium">DEPT:</span>
                 <select
@@ -154,91 +260,184 @@ export default function TeacherModule({
                   ))}
                 </select>
               </div>
+
+              {/* Role Filter */}
+              <div className="flex items-center gap-1">
+                <span className="text-[10px] text-slate-400 font-mono font-medium">ROLE:</span>
+                <select
+                  value={roleFilter}
+                  onChange={(e) => setRoleFilter(e.target.value)}
+                  className="bg-navy-950 border border-navy-600 rounded-xl px-2.5 py-1.5 text-xs text-white cursor-pointer"
+                >
+                  {roles.map(r => (
+                    <option key={r} value={r}>{r}</option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Status Filter */}
+              <div className="flex items-center gap-1">
+                <span className="text-[10px] text-slate-400 font-mono font-medium">STATUS:</span>
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  className="bg-navy-950 border border-navy-600 rounded-xl px-2.5 py-1.5 text-xs text-white cursor-pointer"
+                >
+                  {statuses.map(s => (
+                    <option key={s} value={s}>{s}</option>
+                  ))}
+                </select>
+              </div>
             </div>
 
             <button
-              onClick={() => setIsAddDrawerOpen(true)}
+              onClick={handleOpenAdd}
               className="px-4 py-2 bg-gold-400 text-navy-950 hover:bg-gold-500 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-md shadow-gold-400/10"
             >
               <Plus className="h-4 w-4" />
-              Add Instructor
+              Add Staff Record
             </button>
           </div>
 
-          {/* Directory Cards Grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-            {filteredTeachers.map(teacher => (
-              <div 
-                key={teacher.id} 
-                className="bg-navy-800 border border-navy-600 rounded-2xl p-5 hover:border-gold-400/40 transition duration-300 flex flex-col justify-between"
-              >
-                <div className="flex items-start justify-between">
-                  <div className="flex items-center gap-3.5">
-                    <img
-                      src={teacher.avatarUrl}
-                      alt={teacher.name}
-                      referrerPolicy="no-referrer"
-                      className="h-12 w-12 rounded-full object-cover border border-navy-600"
-                    />
-                    <div>
-                      <h4 className="font-serif font-bold text-white hover:text-gold-400 transition cursor-pointer" onClick={() => setSelectedTeacher(teacher)}>{teacher.name}</h4>
-                      <span className="text-[10px] text-slate-400 font-mono">{teacher.employeeNo}</span>
-                    </div>
-                  </div>
-                  <button 
-                    onClick={() => onDeleteTeacher(teacher.id)}
-                    className="p-1 text-slate-400 hover:text-red-400 rounded transition cursor-pointer"
-                    title="Delete Account"
-                  >
-                    <Trash className="h-4 w-4" />
-                  </button>
-                </div>
-
-                <div className="mt-4 border-t border-navy-600/40 pt-3 space-y-1.5 text-xs text-slate-300">
-                  <p><strong className="text-slate-400">Dept:</strong> {teacher.department}</p>
-                  <p className="truncate"><strong className="text-slate-400">Courses:</strong> {teacher.subjects.join(', ')}</p>
-                </div>
-
-                <button
-                  onClick={() => setSelectedTeacher(teacher)}
-                  className="mt-4 w-full py-2 bg-navy-900 hover:bg-navy-950 border border-navy-600 text-[11px] font-semibold text-gold-400 rounded-xl text-center cursor-pointer"
-                >
-                  View Profile details
-                </button>
-              </div>
-            ))}
+          {/* Directory Table */}
+          <div className="bg-navy-800 border border-navy-600 rounded-2xl overflow-hidden shadow-xl">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="bg-navy-900 text-slate-400 font-mono uppercase tracking-wider border-b border-navy-600">
+                    <th className="p-4">Staff ID</th>
+                    <th className="p-4">Name</th>
+                    <th className="p-4">Role</th>
+                    <th className="p-4">Department</th>
+                    <th className="p-4">Contact</th>
+                    <th className="p-4">Payroll Status</th>
+                    <th className="p-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-navy-600/30 text-white">
+                  {filteredTeachers.map(teacher => {
+                    const role = (teacher as any).role || 'Teacher';
+                    const status = (teacher as any).status || 'Active';
+                    const payrollStatus = (teacher as any).payrollStatus || 'Paid';
+                    return (
+                      <tr key={teacher.id} className="hover:bg-navy-750/30 transition duration-150">
+                        <td className="p-4 font-mono font-bold text-gold-400">{teacher.employeeNo}</td>
+                        <td className="p-4">
+                          <div className="flex items-center gap-3">
+                            <img
+                              src={teacher.avatarUrl}
+                              alt={teacher.name}
+                              className="h-9 w-9 rounded-full object-cover border border-navy-600"
+                            />
+                            <div>
+                              <p className="font-semibold text-white hover:text-gold-400 transition cursor-pointer" onClick={() => setSelectedTeacher(teacher)}>
+                                {teacher.name}
+                              </p>
+                              <span className={`inline-block text-[9px] font-bold px-1.5 py-0.2 rounded-full mt-0.5 ${
+                                status === 'Active' ? 'bg-emerald-400/15 text-emerald-400' :
+                                status === 'On Leave' ? 'bg-amber-400/15 text-amber-400' : 'bg-red-400/15 text-red-400'
+                              }`}>
+                                {status}
+                              </span>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="p-4">
+                          <span className="font-medium text-slate-200">{role}</span>
+                        </td>
+                        <td className="p-4 text-slate-300">{teacher.department}</td>
+                        <td className="p-4">
+                          <div className="space-y-0.5 text-slate-400">
+                            <p className="flex items-center gap-1"><Mail className="h-3 w-3 text-slate-500" /> {teacher.email}</p>
+                            <p className="flex items-center gap-1"><Phone className="h-3 w-3 text-slate-500" /> {teacher.phone}</p>
+                          </div>
+                        </td>
+                        <td className="p-4">
+                          <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                            payrollStatus === 'Paid' ? 'bg-emerald-400/15 text-emerald-400 border border-emerald-400/25' :
+                            payrollStatus === 'Pending' ? 'bg-amber-400/15 text-amber-400 border border-amber-400/25' :
+                            'bg-red-400/15 text-red-400 border border-red-400/25'
+                          }`}>
+                            {payrollStatus === 'Paid' ? <CheckCircle className="h-3 w-3" /> : <AlertCircle className="h-3 w-3" />}
+                            {payrollStatus}
+                          </span>
+                        </td>
+                        <td className="p-4 text-right">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              onClick={() => setSelectedTeacher(teacher)}
+                              className="p-1.5 bg-navy-900 border border-navy-600 rounded-lg hover:text-gold-400 text-slate-400 cursor-pointer transition"
+                              title="View Profile"
+                            >
+                              <Eye className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              onClick={(e) => handleOpenEdit(teacher, e)}
+                              className="p-1.5 bg-navy-900 border border-navy-600 rounded-lg hover:text-gold-400 text-slate-400 cursor-pointer transition"
+                              title="Edit Record"
+                            >
+                              <Edit2 className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              onClick={() => {
+                                if (confirm(`Are you sure you want to permanently delete ${teacher.name}?`)) {
+                                  onDeleteTeacher(teacher.id);
+                                }
+                              }}
+                              className="p-1.5 bg-navy-900 border border-navy-600 rounded-lg hover:text-red-400 text-slate-400 cursor-pointer transition"
+                              title="Delete Record"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {filteredTeachers.length === 0 && (
+                    <tr>
+                      <td colSpan={7} className="p-8 text-center text-slate-500 italic">
+                        No staff members found matching search query and filters.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
 
-      {/* ADD DRAWER */}
-      {isAddDrawerOpen && (
+      {/* ADD / EDIT DRAWER */}
+      {isDrawerOpen && (
         <div className="fixed inset-0 bg-navy-950/70 backdrop-blur-sm z-40 flex justify-end">
-          <div className="w-96 md:w-[420px] bg-navy-900 border-l border-navy-600 h-full p-6 overflow-y-auto flex flex-col justify-between space-y-6">
+          <div className="w-96 md:w-[440px] bg-navy-900 border-l border-navy-600 h-full p-6 overflow-y-auto flex flex-col justify-between space-y-6">
             <div className="space-y-4">
               <div className="flex items-center justify-between border-b border-navy-600 pb-3">
-                <h3 className="font-serif text-lg font-bold text-white">Add New Instructor</h3>
-                <button onClick={() => setIsAddDrawerOpen(false)} className="text-slate-400 hover:text-white">
+                <h3 className="font-serif text-lg font-bold text-white">
+                  {editingTeacher ? `Edit Staff Record` : `Enroll Staff Register`}
+                </h3>
+                <button onClick={() => setIsDrawerOpen(false)} className="text-slate-400 hover:text-white">
                   <X className="h-5 w-5" />
                 </button>
               </div>
 
-              <form onSubmit={handleAddSubmit} className="space-y-4 text-xs">
+              <form onSubmit={handleFormSubmit} className="space-y-4 text-xs">
                 <div>
-                  <label className="block text-slate-400 mb-1.5">Instructor Name *</label>
+                  <label className="block text-slate-400 mb-1.5 font-medium">Staff Full Name *</label>
                   <input
                     type="text"
                     required
                     value={formTeacher.name}
                     onChange={(e) => setFormTeacher({ ...formTeacher, name: e.target.value })}
-                    placeholder="e.g. Miss Ororo Munroe"
+                    placeholder="e.g. Ororo Munroe"
                     className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3.5 py-2 text-white"
                   />
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-slate-400 mb-1.5">Email Address *</label>
+                    <label className="block text-slate-400 mb-1.5 font-medium">Email Address *</label>
                     <input
                       type="email"
                       required
@@ -249,51 +448,116 @@ export default function TeacherModule({
                     />
                   </div>
                   <div>
-                    <label className="block text-slate-400 mb-1.5">Phone Number *</label>
+                    <label className="block text-slate-400 mb-1.5 font-medium">Phone Number *</label>
                     <input
                       type="text"
                       required
                       value={formTeacher.phone}
                       onChange={(e) => setFormTeacher({ ...formTeacher, phone: e.target.value })}
-                      placeholder="+1 (555) 019-9922"
+                      placeholder="+1 (555) 123-4567"
                       className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3.5 py-2 text-white"
                     />
                   </div>
                 </div>
 
-                <div>
-                  <label className="block text-slate-400 mb-1.5">Academic Department</label>
-                  <select
-                    value={formTeacher.department}
-                    onChange={(e) => setFormTeacher({ ...formTeacher, department: e.target.value })}
-                    className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3 py-2 text-white"
-                  >
-                    {departments.slice(1).map(d => (
-                      <option key={d} value={d}>{d}</option>
-                    ))}
-                  </select>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-slate-400 mb-1.5 font-medium">Department *</label>
+                    <select
+                      value={formTeacher.department}
+                      onChange={(e) => setFormTeacher({ ...formTeacher, department: e.target.value })}
+                      className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3 py-2 text-white"
+                    >
+                      {departments.slice(1).map(d => (
+                        <option key={d} value={d}>{d}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-slate-400 mb-1.5 font-medium">Staff Role *</label>
+                    <select
+                      value={formTeacher.role}
+                      onChange={(e) => setFormTeacher({ ...formTeacher, role: e.target.value as any })}
+                      className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3 py-2 text-gold-400 font-bold"
+                    >
+                      <option value="Teacher">Teacher / Instructor</option>
+                      <option value="Admin">Admin Staff</option>
+                      <option value="Support">Support Staff</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-slate-400 mb-1.5 font-medium">Employment Type *</label>
+                    <select
+                      value={formTeacher.employmentStatus}
+                      onChange={(e) => setFormTeacher({ ...formTeacher, employmentStatus: e.target.value as any })}
+                      className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3 py-2 text-white"
+                    >
+                      <option value="Full-Time">Full-Time</option>
+                      <option value="Part-Time">Part-Time</option>
+                      <option value="Contract">Contract</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-slate-400 mb-1.5 font-medium">Employment Status *</label>
+                    <select
+                      value={formTeacher.status}
+                      onChange={(e) => setFormTeacher({ ...formTeacher, status: e.target.value as any })}
+                      className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3 py-2 text-white"
+                    >
+                      <option value="Active">Active</option>
+                      <option value="On Leave">On Leave</option>
+                      <option value="Former">Former</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-slate-400 mb-1.5 font-medium">Payroll Base Salary ($) *</label>
+                    <input
+                      type="number"
+                      required
+                      value={formTeacher.salary}
+                      onChange={(e) => setFormTeacher({ ...formTeacher, salary: Number(e.target.value) })}
+                      placeholder="4500"
+                      className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3.5 py-2 text-white font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-400 mb-1.5 font-medium">Payroll Payment Status *</label>
+                    <select
+                      value={formTeacher.payrollStatus}
+                      onChange={(e) => setFormTeacher({ ...formTeacher, payrollStatus: e.target.value as any })}
+                      className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3 py-2 text-white"
+                    >
+                      <option value="Paid">Paid</option>
+                      <option value="Pending">Pending</option>
+                      <option value="Processing">Processing</option>
+                    </select>
+                  </div>
                 </div>
 
                 <div>
-                  <label className="block text-slate-400 mb-1.5">Qualifications (comma separated) *</label>
+                  <label className="block text-slate-400 mb-1.5 font-medium">Qualifications (comma separated)</label>
                   <input
                     type="text"
-                    required
                     value={formTeacher.qualifications}
                     onChange={(e) => setFormTeacher({ ...formTeacher, qualifications: e.target.value })}
-                    placeholder="e.g. M.S. in Atmospheric Sciences, B.Ed"
+                    placeholder="e.g. B.Ed, M.Sc in Mathematics"
                     className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3.5 py-2 text-white"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-slate-400 mb-1.5">Subject Courses (comma separated) *</label>
+                  <label className="block text-slate-400 mb-1.5 font-medium">Assigned Courses/Subjects (comma separated)</label>
                   <input
                     type="text"
-                    required
                     value={formTeacher.subjects}
                     onChange={(e) => setFormTeacher({ ...formTeacher, subjects: e.target.value })}
-                    placeholder="Meteorology, Climatology, Earth Science"
+                    placeholder="e.g. Calculus, Geometry"
                     className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3.5 py-2 text-white"
                   />
                 </div>
@@ -301,16 +565,16 @@ export default function TeacherModule({
                 <div className="flex gap-2 justify-end pt-4 border-t border-navy-600">
                   <button
                     type="button"
-                    onClick={() => setIsAddDrawerOpen(false)}
-                    className="px-4 py-2 bg-navy-800 text-white rounded-xl text-xs font-semibold"
+                    onClick={() => setIsDrawerOpen(false)}
+                    className="px-4 py-2 bg-navy-800 text-white rounded-xl text-xs font-semibold cursor-pointer"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
-                    className="px-4 py-2 bg-gold-400 text-navy-950 hover:bg-gold-500 rounded-xl text-xs font-bold transition shadow-md shadow-gold-400/10"
+                    className="px-4 py-2 bg-gold-400 text-navy-950 hover:bg-gold-500 rounded-xl text-xs font-bold transition shadow-md shadow-gold-400/10 cursor-pointer"
                   >
-                    Enroll Instructor
+                    {editingTeacher ? 'Save Changes' : 'Register Staff'}
                   </button>
                 </div>
               </form>

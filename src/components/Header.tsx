@@ -1,13 +1,21 @@
 import React, { useState, useEffect } from 'react';
-import { Search, Bell, Shield, ChevronDown, Check, VolumeX, Eye } from 'lucide-react';
+import { Search, Bell, Shield, ChevronDown, Check, VolumeX, Eye, Sparkles } from 'lucide-react';
 
 interface HeaderProps {
   userRole: 'Admin' | 'Teacher' | 'Parent' | 'Student';
   setUserRole: (role: 'Admin' | 'Teacher' | 'Parent' | 'Student') => void;
   onSearch: (query: string) => void;
+  isSubscribed?: boolean;
+  setIsSubscribed?: (sub: boolean) => void;
 }
 
-export default function Header({ userRole, setUserRole, onSearch }: HeaderProps) {
+export default function Header({ 
+  userRole, 
+  setUserRole, 
+  onSearch,
+  isSubscribed = true,
+  setIsSubscribed
+}: HeaderProps) {
   const [showNotifications, setShowNotifications] = useState(false);
   const [searchVal, setSearchVal] = useState('');
   const [timeStr, setTimeStr] = useState('');
@@ -78,6 +86,26 @@ export default function Header({ userRole, setUserRole, onSearch }: HeaderProps)
         {/* Separator */}
         <div className="hidden md:block h-6 w-px bg-navy-600"></div>
 
+        {/* School Selector */}
+        <div className="hidden lg:flex items-center gap-1.5">
+          <span className="text-xs text-slate-400 font-mono">CAMPUS:</span>
+          <div className="relative group">
+            <select
+              className="bg-navy-950 border border-navy-600 rounded-lg px-3 py-1.5 text-xs text-white font-medium focus:outline-none focus:border-gold-400 cursor-pointer pr-8 appearance-none"
+              id="school_selector"
+              defaultValue="main"
+            >
+              <option value="main">🏫 EduSphere Academy (Main)</option>
+              <option value="north">🏫 EduSphere North Campus</option>
+              <option value="elementary">🏫 EduSphere Elementary</option>
+            </select>
+            <ChevronDown className="absolute right-2 top-2 h-3.5 w-3.5 text-slate-400 pointer-events-none" />
+          </div>
+        </div>
+
+        {/* Separator */}
+        <div className="hidden lg:block h-6 w-px bg-navy-600"></div>
+
         {/* Role switcher for presentation purposes */}
         <div className="flex items-center gap-1.5">
           <span className="text-xs text-slate-400 font-mono">ROLE:</span>
@@ -95,6 +123,27 @@ export default function Header({ userRole, setUserRole, onSearch }: HeaderProps)
             </select>
             <ChevronDown className="absolute right-2 top-2 h-3.5 w-3.5 text-slate-400 pointer-events-none" />
           </div>
+        </div>
+
+        {/* Separator */}
+        <div className="hidden sm:block h-6 w-px bg-navy-600"></div>
+
+        {/* Subscription Status Toggle */}
+        <div className="flex items-center gap-1.5">
+          <span className="text-xs text-slate-400 font-mono hidden md:inline">SUBSCRIBED:</span>
+          <button
+            onClick={() => setIsSubscribed && setIsSubscribed(!isSubscribed)}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold font-mono border transition flex items-center gap-1 cursor-pointer ${
+              isSubscribed
+                ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/40 hover:bg-emerald-500/25'
+                : 'bg-rose-500/15 text-rose-400 border-rose-500/40 hover:bg-rose-500/25'
+            }`}
+            title="Click to toggle subscription status (VIP vs FREE TRIAL)"
+            id="subscription-toggle-btn"
+          >
+            <Sparkles className={`h-3.5 w-3.5 ${isSubscribed ? 'animate-pulse text-gold-400' : 'text-slate-400'}`} />
+            {isSubscribed ? 'YES (VIP)' : 'NO (PREVIEW)'}
+          </button>
         </div>
 
         {/* Notification Bell with Badge */}

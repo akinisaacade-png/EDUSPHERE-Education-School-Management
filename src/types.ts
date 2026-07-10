@@ -21,6 +21,20 @@ export interface School {
   }[];
 }
 
+export interface SchoolDepartment {
+  id: string;
+  name: string;
+  subjects: string[];
+}
+
+export interface SchoolPolicy {
+  id: string;
+  name: string;
+  uploadedAt: string;
+  fileSize: string;
+  content: string;
+}
+
 export interface SchoolProfile {
   id: string;
   name: string;
@@ -33,6 +47,10 @@ export interface SchoolProfile {
   website: string;
   accreditationCode: string;
   events: Event[];
+  gradeLevels?: string[];
+  termStructure?: 'Trimester' | 'Semester' | 'Yearly';
+  departments?: SchoolDepartment[];
+  policies?: SchoolPolicy[];
 }
 
 export interface Announcement {
@@ -293,3 +311,14 @@ export interface Transcript {
   spanishText: string;
   translations: TranscriptTranslation[];
 }
+
+export interface CustomSection {
+  id: string;
+  viewId: 'school-profile' | 'admin-view' | 'teacher-view' | 'parent-view' | 'student-view';
+  title: string;
+  content: string;
+  category?: string;
+  icon?: string;
+  createdAt: string;
+}
+

@@ -1256,7 +1256,20 @@ export const initialSchoolProfile: SchoolProfile = {
   phone: '+1 (555) 019-9000',
   website: 'www.edusphere-academy.edu',
   accreditationCode: 'ACCRED-K12-2026-X99',
-  events: seedEvents
+  events: seedEvents,
+  gradeLevels: ['Kindergarten', 'Grade 1', 'Grade 2', 'Grade 3', 'Grade 4', 'Grade 5', 'Grade 6', 'Grade 7', 'Grade 8', 'Grade 9', 'Grade 10', 'Grade 11', 'Grade 12', 'College'],
+  termStructure: 'Trimester',
+  departments: [
+    { id: 'dept-sci', name: 'Science', subjects: ['Biology', 'Chemistry', 'Physics', 'Environmental Science'] },
+    { id: 'dept-math', name: 'Mathematics', subjects: ['Algebra I', 'Calculus AB', 'Geometry', 'Statistics'] },
+    { id: 'dept-arts', name: 'Arts & Music', subjects: ['Studio Art', 'Music Theory', 'School Band', 'Drama'] },
+    { id: 'dept-lang', name: 'Languages & Humanities', subjects: ['English Literature', 'Creative Writing', 'World History', 'French Exchange'] }
+  ],
+  policies: [
+    { id: 'pol-handbook', name: 'School Handbook 2026', uploadedAt: '2026-06-01', fileSize: '1.2 MB', content: 'EduSphere Academy School Handbook:\nWelcome to the academic year 2026-2027. This handbook outlines our academic standards, dress code, attendance policies, and campus guidelines. We expect all students to exhibit integrity and excellence.' },
+    { id: 'pol-conduct', name: 'Code of Conduct', uploadedAt: '2026-06-05', fileSize: '450 KB', content: 'EduSphere Code of Conduct:\nStudents are expected to respect teachers, peers, and property. Any form of academic dishonesty, bullying, or harassment is strictly prohibited and subject to immediate disciplinary actions.' },
+    { id: 'pol-fee', name: 'Fee Policy Guidelines', uploadedAt: '2026-06-10', fileSize: '320 KB', content: 'Fee Payment & Overdue Policy:\nTuition fees must be paid in full or installment plans secured before the start of each term. Overdue invoices will incur a 1.5% late fee per month. Student portal access may be restricted for unresolved bills.' }
+  ]
 };
 
 const defaultBadgesList = [

@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { initialSchoolProfile, initialStudents, initialTeachers, initialClasses, initialGuardians, initialInvoices, initialAnnouncements, initialMessages, initialAuditLogs } from './data/seedData';
-import { SchoolProfile as SchoolProfileType, Student, Teacher, ClassSection, Guardian, FeeInvoice, Announcement, SecureMessage, AuditLog } from './types';
+import { SchoolProfile as SchoolProfileType, Student, Teacher, ClassSection, Guardian, FeeInvoice, Announcement, SecureMessage, AuditLog, CustomSection } from './types';
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
 import MetricCards from './components/MetricCards';
@@ -13,6 +13,15 @@ import CommunicationModule from './components/CommunicationModule';
 import SystemModule from './components/SystemModule';
 import SchoolProfile from './components/SchoolProfile';
 import GeminiChatbot from './components/GeminiChatbot';
+import { 
+  seedFirestoreIfEmpty, 
+  subscribeSchoolProfile, 
+  subscribeCollection, 
+  saveSchoolProfile, 
+  addOrUpdateDocument, 
+  deleteDocument, 
+  deleteMultipleDocuments 
+} from './lib/firestoreSync';
 
 export default function App() {
   // Global Persisted Mock States initialized from Seed Data
@@ -25,6 +34,9 @@ export default function App() {
   const [announcements, setAnnouncements] = useState<Announcement[]>(initialAnnouncements);
   const [messages, setMessages] = useState<SecureMessage[]>(initialMessages);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>(initialAuditLogs);
+  const [customSections, setCustomSections] = useState<CustomSection[]>([]);
+  const [timetableSlots, setTimetableSlots] = useState<any[]>([]);
+  const [isSubscribed, setIsSubscribed] = useState<boolean>(true);
 
   // Layout perspective routing and user role switcher
   const [currentModule, setCurrentModule] = useState<string>('dashboard');
@@ -36,10 +48,71 @@ export default function App() {
   // Auxiliary UI Drawers toggle references
   const [isAddStudentRef, setIsAddStudentRef] = useState(0); // counter to trigger child draw opens
 
-  // Audit Logging helper
-  const addAuditLog = (action: 'CREATE' | 'UPDATE' | 'DELETE', entity: string, entityId: string) => {
+  // Real-time Cloud Sync with Firebase Firestore
+  useEffect(() => {
+    async function initFirebaseSync() {
+      // Seed default collections if empty in Cloud Firestore
+      await seedFirestoreIfEmpty();
+
+      // Listen for real-time cloud mutations
+      const unsubProfile = subscribeSchoolProfile(setSchoolProfile);
+      const unsubStudents = subscribeCollection<Student>('students', setStudents);
+      const unsubTeachers = subscribeCollection<Teacher>('teachers', setTeachers);
+      const unsubClasses = subscribeCollection<ClassSection>('classes', setClasses);
+      const unsubGuardians = subscribeCollection<Guardian>('guardians', setGuardians);
+      const unsubInvoices = subscribeCollection<FeeInvoice>('invoices', setInvoices);
+      const unsubAnnouncements = subscribeCollection<Announcement>('announcements', setAnnouncements);
+      const unsubMessages = subscribeCollection<SecureMessage>('messages', setMessages);
+      const unsubCustomSections = subscribeCollection<CustomSection>('custom_sections', setCustomSections);
+      const unsubTimetable = subscribeCollection<any>('timetable_slots', setTimetableSlots);
+      const unsubAuditLogs = subscribeCollection<AuditLog>('auditLogs', (logs) => {
+        setAuditLogs(logs.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()));
+      });
+
+      return () => {
+        unsubProfile();
+        unsubStudents();
+        unsubTeachers();
+        unsubClasses();
+        unsubGuardians();
+        unsubInvoices();
+        unsubAnnouncements();
+        unsubMessages();
+        unsubCustomSections();
+        unsubTimetable();
+        unsubAuditLogs();
+      };
+    }
+    initFirebaseSync();
+  }, []);
+
+  // Custom Sections Handlers (persisted in Firestore)
+  const handleAddCustomSection = async (section: Omit<CustomSection, 'id' | 'createdAt'>) => {
+    const nextId = `cs-${Date.now()}`;
+    const newSection: CustomSection = {
+      ...section,
+      id: nextId,
+      createdAt: new Date().toISOString().split('T')[0]
+    };
+    await addOrUpdateDocument('custom_sections', nextId, newSection);
+    await addAuditLog('CREATE', `Custom Section: ${section.title}`, nextId);
+  };
+
+  const handleEditCustomSection = async (section: CustomSection) => {
+    await addOrUpdateDocument('custom_sections', section.id, section);
+    await addAuditLog('UPDATE', `Custom Section: ${section.title}`, section.id);
+  };
+
+  const handleDeleteCustomSection = async (id: string) => {
+    await deleteDocument('custom_sections', id);
+    await addAuditLog('DELETE', `Custom Section`, id);
+  };
+
+  // Audit Logging helper (synchronizes to Firestore)
+  const addAuditLog = async (action: 'CREATE' | 'UPDATE' | 'DELETE', entity: string, entityId: string) => {
+    const logId = `log-${Date.now()}`;
     const newLog: AuditLog = {
-      id: `log-${Date.now()}`,
+      id: logId,
       userId: 'u-admin',
       action,
       entity,
@@ -47,11 +120,11 @@ export default function App() {
       timestamp: new Date().toISOString(),
       userName: `Admin Principal Office (${userRole})`
     };
-    setAuditLogs(prev => [newLog, ...prev]);
+    await addOrUpdateDocument('auditLogs', logId, newLog);
   };
 
   // Mutators: Students Directory
-  const handleAddStudent = (newStudent: any) => {
+  const handleAddStudent = async (newStudent: any) => {
     const nextId = `stud-${Date.now()}`;
     const nextAdm = `ADM${Math.floor(100000 + Math.random() * 900000)}`;
     const studentWithMeta: Student = {
@@ -67,18 +140,22 @@ export default function App() {
       enrollDate: newStudent.enrollDate || new Date().toISOString().split('T')[0],
       status: newStudent.status || 'Active',
       photoUrl: newStudent.photoUrl || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=150&auto=format&fit=crop',
-      guardianIds: newStudent.guardianIds || [],
+      guardianIds: [`guard-${nextId}`],
       documents: newStudent.documents || [],
       attendanceRate: 98.2,
-      feeStatus: 'Overdue'
+      feeStatus: 'Overdue',
+      points: 120,
+      badges: [
+        { id: 'b-att', name: 'Perfect Attendance', icon: '📅', description: 'Maintained an outstanding attendance rate above 98%.', awardedAt: new Date().toISOString().split('T')[0] }
+      ]
     };
 
-    setStudents(prev => [studentWithMeta, ...prev]);
-    addAuditLog('CREATE', 'Student Directory', nextId);
+    await addOrUpdateDocument('students', nextId, studentWithMeta);
+    await addAuditLog('CREATE', 'Student Directory', nextId);
 
     // Also link the new mock guardian
     const newGuardian: Guardian = {
-      id: `guard-${Date.now()}`,
+      id: `guard-${nextId}`,
       userId: `user-guard-${Date.now()}`,
       name: newStudent.guardianName || 'Guardian',
       email: newStudent.guardianEmail || 'guardian@mail.com',
@@ -88,26 +165,26 @@ export default function App() {
       studentIds: [nextId],
       emergencyContact: true
     };
-    setGuardians(prev => [newGuardian, ...prev]);
+    await addOrUpdateDocument('guardians', `guard-${nextId}`, newGuardian);
   };
 
-  const handleEditStudent = (edited: Student) => {
-    setStudents(prev => prev.map(s => s.id === edited.id ? edited : s));
-    addAuditLog('UPDATE', 'Student Profile', edited.id);
+  const handleEditStudent = async (edited: Student) => {
+    await addOrUpdateDocument('students', edited.id, edited);
+    await addAuditLog('UPDATE', 'Student Profile', edited.id);
   };
 
-  const handleDeleteStudent = (id: string) => {
-    setStudents(prev => prev.filter(s => s.id !== id));
-    addAuditLog('DELETE', 'Student Record', id);
+  const handleDeleteStudent = async (id: string) => {
+    await deleteDocument('students', id);
+    await addAuditLog('DELETE', 'Student Record', id);
   };
 
-  const handleDeleteMultipleStudents = (ids: string[]) => {
-    setStudents(prev => prev.filter(s => !ids.includes(s.id)));
+  const handleDeleteMultipleStudents = async (ids: string[]) => {
+    await deleteMultipleDocuments('students', ids);
     ids.forEach(id => addAuditLog('DELETE', 'Bulk Student Record', id));
   };
 
   // Mutators: Teachers Staff
-  const handleAddTeacher = (newT: any) => {
+  const handleAddTeacher = async (newT: any) => {
     const nextId = `teach-${Date.now()}`;
     const nextEmp = `EMP${Math.floor(1000 + Math.random() * 9000)}`;
     const teacherWithMeta: Teacher = {
@@ -125,68 +202,92 @@ export default function App() {
       hireDate: newT.hireDate || new Date().toISOString().split('T')[0],
       avatarUrl: newT.avatarUrl || 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?q=80&w=150&auto=format&fit=crop'
     };
-    setTeachers(prev => [teacherWithMeta, ...prev]);
-    addAuditLog('CREATE', 'Teacher Directory', nextId);
+    await addOrUpdateDocument('teachers', nextId, teacherWithMeta);
+    await addAuditLog('CREATE', 'Teacher Directory', nextId);
   };
 
-  const handleEditTeacher = (edited: Teacher) => {
-    setTeachers(prev => prev.map(t => t.id === edited.id ? edited : t));
-    addAuditLog('UPDATE', 'Teacher Profile', edited.id);
+  const handleEditTeacher = async (edited: Teacher) => {
+    await addOrUpdateDocument('teachers', edited.id, edited);
+    await addAuditLog('UPDATE', 'Teacher Profile', edited.id);
   };
 
-  const handleDeleteTeacher = (id: string) => {
-    setTeachers(prev => prev.filter(t => t.id !== id));
-    addAuditLog('DELETE', 'Teacher Record', id);
+  const handleDeleteTeacher = async (id: string) => {
+    await deleteDocument('teachers', id);
+    await addAuditLog('DELETE', 'Teacher Record', id);
   };
 
   // Mutators: Academics Classes
-  const handleAddClass = (newC: Omit<ClassSection, 'id' | 'studentIds'>) => {
+  const handleAddClass = async (newC: Omit<ClassSection, 'id' | 'studentIds'>) => {
     const nextId = `class-${Date.now()}`;
-    setClasses(prev => [...prev, { ...newC, id: nextId, studentIds: [] }]);
-    addAuditLog('CREATE', 'Class Division', nextId);
+    const classWithMeta: ClassSection = {
+      ...newC,
+      id: nextId,
+      studentIds: []
+    };
+    await addOrUpdateDocument('classes', nextId, classWithMeta);
+    await addAuditLog('CREATE', 'Class Division', nextId);
   };
 
-  const handleDeleteClass = (id: string) => {
-    setClasses(prev => prev.filter(c => c.id !== id));
-    addAuditLog('DELETE', 'Class Division', id);
+  const handleDeleteClass = async (id: string) => {
+    await deleteDocument('classes', id);
+    await addAuditLog('DELETE', 'Class Division', id);
+  };
+
+  const handleAddTimetableSlot = async (newSlot: any) => {
+    const nextId = newSlot.id || `slot-${Date.now()}`;
+    const slotWithId = { ...newSlot, id: nextId };
+    await addOrUpdateDocument('timetable_slots', nextId, slotWithId);
+    await addAuditLog('CREATE', `Timetable slot for ${newSlot.subject}`, nextId);
+  };
+
+  const handleDeleteTimetableSlot = async (id: string) => {
+    await deleteDocument('timetable_slots', id);
+    await addAuditLog('DELETE', 'Timetable slot', id);
   };
 
   // Mutators: Finance Receipts
-  const handleRecordPayment = (invoiceId: string, amount: number, method: string) => {
-    setInvoices(prev => prev.map(inv => {
-      if (inv.id === invoiceId) {
-        const nextPaid = inv.paidAmount + amount;
-        const nextBal = Math.max(0, inv.amount - nextPaid);
-        return {
-          ...inv,
-          paidAmount: nextPaid,
-          balance: nextBal,
-          status: nextBal === 0 ? 'Paid' : 'Partial'
-        };
-      }
-      return inv;
-    }));
-    addAuditLog('UPDATE', `Invoice Payment via ${method}`, invoiceId);
+  const handleRecordPayment = async (invoiceId: string, amount: number, method: string) => {
+    const inv = invoices.find(i => i.id === invoiceId);
+    if (inv) {
+      const nextPaid = inv.paidAmount + amount;
+      const nextBal = Math.max(0, inv.amount - nextPaid);
+      const updatedInvoice: FeeInvoice = {
+        ...inv,
+        paidAmount: nextPaid,
+        balance: nextBal,
+        status: nextBal === 0 ? 'Paid' : 'Partial'
+      };
+      await addOrUpdateDocument('invoices', invoiceId, updatedInvoice);
+      await addAuditLog('UPDATE', `Invoice Payment via ${method}`, invoiceId);
+    }
   };
 
-  const handleAddInvoice = (newInv: FeeInvoice) => {
-    setInvoices(prev => [`inv-${Date.now()}`, ...prev]);
-    addAuditLog('CREATE', 'Fee Invoice', `inv-${Date.now()}`);
+  const handleAddInvoice = async (newInv: any) => {
+    const nextId = `inv-${Date.now()}`;
+    const invoiceWithMeta: FeeInvoice = {
+      ...newInv,
+      id: nextId,
+      paidAmount: 0,
+      balance: newInv.amount,
+      status: 'Overdue'
+    };
+    await addOrUpdateDocument('invoices', nextId, invoiceWithMeta);
+    await addAuditLog('CREATE', 'Fee Invoice', nextId);
   };
 
   // Mutators: Communications notices
-  const handleAddAnnouncement = (newAnn: Omit<Announcement, 'id' | 'date'>) => {
+  const handleAddAnnouncement = async (newAnn: Omit<Announcement, 'id' | 'date'>) => {
     const nextId = `ann-${Date.now()}`;
     const annWithMeta: Announcement = {
       ...newAnn,
       id: nextId,
       date: new Date().toLocaleDateString()
     };
-    setAnnouncements(prev => [annWithMeta, ...prev]);
-    addAuditLog('CREATE', 'Announcement notice', nextId);
+    await addOrUpdateDocument('announcements', nextId, annWithMeta);
+    await addAuditLog('CREATE', 'Announcement notice', nextId);
   };
 
-  const handleSendMessage = (newMsg: Omit<SecureMessage, 'id' | 'timestamp' | 'status'>) => {
+  const handleSendMessage = async (newMsg: Omit<SecureMessage, 'id' | 'timestamp' | 'status'>) => {
     const nextId = `msg-${Date.now()}`;
     const msgWithMeta: SecureMessage = {
       ...newMsg,
@@ -194,29 +295,35 @@ export default function App() {
       timestamp: new Date().toLocaleTimeString(),
       status: 'Sent'
     };
-    setMessages(prev => [msgWithMeta, ...prev]);
-    addAuditLog('CREATE', 'Message Thread sent', nextId);
+    await addOrUpdateDocument('messages', nextId, msgWithMeta);
+    await addAuditLog('CREATE', 'Message Thread sent', nextId);
+  };
+
+  const handleDeleteMessage = async (id: string) => {
+    await deleteDocument('messages', id);
+    await addAuditLog('DELETE', 'Message Thread deleted', id);
   };
 
   // Mutators: System rollover elevating cohorts G1 to G12
-  const handleSystemRollover = () => {
-    setStudents(prev => prev.map(s => {
+  const handleSystemRollover = async () => {
+    for (const s of students) {
+      const updatedStudent = { ...s };
       if (s.gradeLevel === 'Grade 12') {
-        return { ...s, status: 'Graduated' };
+        updatedStudent.status = 'Graduated';
+      } else {
+        const match = s.gradeLevel.match(/\d+/);
+        if (match) {
+          const nextGrade = parseInt(match[0]) + 1;
+          updatedStudent.gradeLevel = `Grade ${nextGrade}`;
+        }
       }
-      // elevate simple mapping
-      const match = s.gradeLevel.match(/\d+/);
-      if (match) {
-        const nextGrade = parseInt(match[0]) + 1;
-        return { ...s, gradeLevel: `Grade ${nextGrade}` };
-      }
-      return s;
-    }));
-    addAuditLog('UPDATE', 'Cohort Year Academic Rollover', 'ROLLOVER-SEQUENCE');
+      await addOrUpdateDocument('students', s.id, updatedStudent);
+    }
+    await addAuditLog('UPDATE', 'Cohort Year Academic Rollover', 'ROLLOVER-SEQUENCE');
   };
 
-  const handleClearLogs = () => {
-    setAuditLogs([]);
+  const handleClearLogs = async () => {
+    await deleteMultipleDocuments('auditLogs', auditLogs.map(l => l.id));
   };
 
   // Dynamic Metrics totals calculations
@@ -228,6 +335,7 @@ export default function App() {
   return (
     <div className="min-h-screen bg-navy-950 flex font-sans" id="app-root">
       {/* 1. Fixed Left sidebar layout */}
+
       <Sidebar
         currentModule={currentModule}
         setCurrentModule={setCurrentModule}
@@ -242,6 +350,8 @@ export default function App() {
           userRole={userRole}
           setUserRole={setUserRole}
           onSearch={(q) => setGlobalSearchQuery(q)}
+          isSubscribed={isSubscribed}
+          setIsSubscribed={setIsSubscribed}
         />
 
         {/* Scrollable primary workshop panel content viewport */}
@@ -289,16 +399,27 @@ export default function App() {
               openGradebookDrawer={() => {
                 setCurrentModule('exams');
               }}
+              userRole={userRole}
+              isSubscribed={isSubscribed}
+              customSections={customSections}
+              onAddCustomSection={handleAddCustomSection}
+              onEditCustomSection={handleEditCustomSection}
+              onDeleteCustomSection={handleDeleteCustomSection}
             />
           )}
 
           {currentModule === 'profile' && (
             <SchoolProfile
               profile={schoolProfile}
-              onUpdateProfile={(updated) => {
-                setSchoolProfile(updated);
-                addAuditLog('UPDATE', 'School Profile details', 'SCHOOL-INFO');
+              onUpdateProfile={async (updated) => {
+                await saveSchoolProfile(updated);
+                await addAuditLog('UPDATE', 'School Profile details', 'SCHOOL-INFO');
               }}
+              isSubscribed={isSubscribed}
+              customSections={customSections}
+              onAddCustomSection={handleAddCustomSection}
+              onEditCustomSection={handleEditCustomSection}
+              onDeleteCustomSection={handleDeleteCustomSection}
             />
           )}
 
@@ -332,6 +453,9 @@ export default function App() {
               students={students}
               onAddClass={handleAddClass}
               onDeleteClass={handleDeleteClass}
+              timetableSlots={timetableSlots}
+              onAddTimetableSlot={handleAddTimetableSlot}
+              onDeleteTimetableSlot={handleDeleteTimetableSlot}
             />
           )}
 
@@ -351,6 +475,10 @@ export default function App() {
               messages={messages}
               onAddAnnouncement={handleAddAnnouncement}
               onSendMessage={handleSendMessage}
+              onDeleteMessage={handleDeleteMessage}
+              students={students}
+              teachers={teachers}
+              guardians={guardians}
             />
           )}
 

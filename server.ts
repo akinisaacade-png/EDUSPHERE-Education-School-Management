@@ -3,6 +3,7 @@ import path from "path";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI, Type } from "@google/genai";
 import dotenv from "dotenv";
+import nodemailer from "nodemailer";
 
 dotenv.config();
 
@@ -10,6 +11,76 @@ const app = express();
 const PORT = 3000;
 
 app.use(express.json({ limit: '10mb' }));
+
+// API Route: Send Secure Email to Outside Mail
+app.post("/api/send-email", async (req, res) => {
+  try {
+    const { to, subject, body, senderName } = req.body;
+    if (!to || !subject || !body) {
+      res.status(400).json({ error: "Recipient (to), subject, and body are required." });
+      return;
+    }
+
+    const host = process.env.SMTP_HOST;
+    const port = process.env.SMTP_PORT ? parseInt(process.env.SMTP_PORT) : 2525;
+    const user = process.env.SMTP_USER;
+    const pass = process.env.SMTP_PASS;
+    const from = process.env.SMTP_FROM || "edusphere-alerts@school.edu";
+
+    console.log(`Sending secure email from EduSphere to: ${to}`);
+
+    if (host && user && pass) {
+      // Real SMTP transporter
+      const transporter = nodemailer.createTransport({
+        host,
+        port,
+        secure: port === 465,
+        auth: {
+          user,
+          pass,
+        },
+      });
+
+      const mailOptions = {
+        from: `"${senderName || 'EduSphere Academy'}" <${from}>`,
+        to,
+        subject,
+        text: body,
+        html: `
+          <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #e0e0e0; border-radius: 8px; overflow: hidden; background-color: #ffffff;">
+            <div style="background-color: #0B1F3B; padding: 24px; text-align: center;">
+              <h2 style="color: #F4B41A; margin: 0; font-family: Georgia, serif; font-size: 20px;">EDUSPHERE ACADEMY SECURE MAIL</h2>
+            </div>
+            <div style="padding: 24px; color: #333333; line-height: 1.6;">
+              <p style="font-size: 14px; color: #555555; margin-bottom: 20px;">
+                You have received an official secure communication dispatch from <strong>${senderName || 'EduSphere Administration'}</strong>.
+              </p>
+              <div style="background-color: #f4f6fa; padding: 18px; border-left: 4px solid #F4B41A; border-radius: 4px; font-size: 14px; color: #1e293b; margin-bottom: 24px; white-space: pre-wrap; font-family: system-ui, sans-serif;">${body}</div>
+              <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 20px 0;" />
+              <p style="font-size: 11px; color: #94a3b8; text-align: center; margin: 0;">
+                This is a secure transmission from EduSphere Academy's Educational Portal. If you believe you received this in error, please contact school administration.
+              </p>
+            </div>
+          </div>
+        `
+      };
+
+      await transporter.sendMail(mailOptions);
+      res.json({ success: true, message: "Email sent successfully via real SMTP transporter!" });
+    } else {
+      // Fallback sandbox/mock response for environment preview
+      console.warn("SMTP settings are not fully configured in your environment. Email delivery was simulated.");
+      res.json({
+        success: true,
+        simulated: true,
+        message: "Secure email transmission initiated! (SMTP credentials not fully set, so this was simulated for the preview. Configure SMTP_HOST, SMTP_USER, and SMTP_PASS in your secrets to enable real dispatch)."
+      });
+    }
+  } catch (error: any) {
+    console.error("Email sending failure:", error);
+    res.status(500).json({ error: error.message || "Failed to process and dispatch email." });
+  }
+});
 
 // Lazy initializer for Gemini SDK
 let aiInstance: any = null;

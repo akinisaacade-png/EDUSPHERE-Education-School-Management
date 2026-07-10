@@ -25,6 +25,9 @@ interface AcademicsModuleProps {
   students: Student[];
   onAddClass: (classSection: Omit<ClassSection, 'id' | 'studentIds'>) => void;
   onDeleteClass: (id: string) => void;
+  timetableSlots: any[];
+  onAddTimetableSlot: (slot: any) => void;
+  onDeleteTimetableSlot: (id: string) => void;
 }
 
 export default function AcademicsModule({
@@ -32,7 +35,10 @@ export default function AcademicsModule({
   teachers,
   students,
   onAddClass,
-  onDeleteClass
+  onDeleteClass,
+  timetableSlots = [],
+  onAddTimetableSlot,
+  onDeleteTimetableSlot
 }: AcademicsModuleProps) {
   const [activeTab, setActiveTab] = useState<'classes' | 'timetable' | 'attendance' | 'exams'>('classes');
   
@@ -42,22 +48,20 @@ export default function AcademicsModule({
   // Selected Class details for timetable/register/gradebook
   const [selectedClassId, setSelectedClassId] = useState<string>(classes[0]?.id || '');
 
-  // Timetable editor states
-  const [timetableSlots, setTimetableSlots] = useState<any[]>([
-    { day: 'Monday', period: 1, subject: 'Algebra I', teacher: 'Dr. Sarah Connor', room: 'Room 701' },
-    { day: 'Monday', period: 2, subject: 'Advanced Physics', teacher: 'Dr. Bruce Banner', room: 'Room 701' },
-    { day: 'Tuesday', period: 1, subject: 'Calculus AB', teacher: 'Dr. Sarah Connor', room: 'Room 701' },
-    { day: 'Wednesday', period: 3, subject: 'Biology', teacher: 'Mr. Johnathan Vance', room: 'Room 701' },
-    { day: 'Thursday', period: 4, subject: 'English Literature', teacher: 'Mrs. Emily Sterling', room: 'Room 701' }
-  ]);
+  // Timetable builder states
+  const [timetableMode, setTimetableMode] = useState<'class' | 'teacher'>('class');
+  const [selectedTeacherId, setSelectedTeacherId] = useState<string>(teachers[0]?.id || '');
+
   const [isAddingSlot, setIsAddingSlot] = useState(false);
   const [newSlot, setNewSlot] = useState({
     day: 'Monday',
     period: 1,
     subject: 'Algebra I',
-    teacher: 'Dr. Sarah Connor',
+    teacher: teachers[0]?.name || 'Unassigned',
     room: 'Room 701'
   });
+
+  const [slotToEditId, setSlotToEditId] = useState<string | null>(null);
 
   // Daily attendance state
   const [attendanceDate, setAttendanceDate] = useState('2026-07-09');
@@ -71,9 +75,101 @@ export default function AcademicsModule({
   const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
   const periods = [1, 2, 3, 4, 5, 6];
 
+  const timetableSubjects = [
+    { name: 'Algebra I', color: 'bg-blue-500/20 text-blue-300 border-blue-500/30' },
+    { name: 'Calculus AB', color: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30' },
+    { name: 'Advanced Physics', color: 'bg-red-500/20 text-red-300 border-red-500/30' },
+    { name: 'Biology', color: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' },
+    { name: 'English Literature', color: 'bg-amber-500/20 text-amber-300 border-amber-500/30' },
+    { name: 'French I', color: 'bg-purple-500/20 text-purple-300 border-purple-500/30' },
+    { name: 'Studio Art', color: 'bg-pink-500/20 text-pink-300 border-pink-500/30' },
+    { name: 'Music Theory', color: 'bg-teal-500/20 text-teal-300 border-teal-500/30' }
+  ];
+
   // Helper getters
   const getTeacherName = (id: string) => teachers.find(t => t.id === id)?.name || 'Unassigned';
   const getSelectedClass = () => classes.find(c => c.id === selectedClassId) || classes[0];
+
+  const getPeriodTime = (p: number) => {
+    const times: Record<number, {start: string, end: string}> = {
+      1: { start: '08:30 AM', end: '09:25 AM' },
+      2: { start: '09:30 AM', end: '10:25 AM' },
+      3: { start: '10:30 AM', end: '11:25 AM' },
+      4: { start: '11:30 AM', end: '12:25 PM' },
+      5: { start: '01:30 PM', end: '02:25 PM' },
+      6: { start: '02:30 PM', end: '03:25 PM' },
+    };
+    return times[p] || { start: '08:30 AM', end: '09:25 AM' };
+  };
+
+  // Conflict Detection Logic
+  const checkConflicts = () => {
+    const conflicts: string[] = [];
+    if (!timetableSlots || timetableSlots.length === 0) return conflicts;
+
+    // Teacher Conflict check (Is teacher scheduled for another class section in this slot?)
+    const teacherConflict = timetableSlots.find(
+      s => s.id !== slotToEditId &&
+           (s.dayOfWeek === newSlot.day || s.day === newSlot.day) &&
+           s.period === newSlot.period &&
+           (s.teacherId === newSlot.teacher || s.teacher === newSlot.teacher) &&
+           (s.classSectionId !== selectedClassId && s.classId !== selectedClassId)
+    );
+
+    if (teacherConflict) {
+      const conflictingClassId = teacherConflict.classSectionId || teacherConflict.classId;
+      const conflictingClass = classes.find(c => c.id === conflictingClassId);
+      const className = conflictingClass ? `${conflictingClass.gradeLevel} - ${conflictingClass.sectionName}` : 'another class';
+      conflicts.push(`Teacher "${newSlot.teacher}" is already scheduled to teach in ${className} (Room ${teacherConflict.room}) during Period ${newSlot.period} on ${newSlot.day}.`);
+    }
+
+    // Room Conflict check (Is room occupied by another class section in this slot?)
+    const roomConflict = timetableSlots.find(
+      s => s.id !== slotToEditId &&
+           (s.dayOfWeek === newSlot.day || s.day === newSlot.day) &&
+           s.period === newSlot.period &&
+           s.room === newSlot.room &&
+           (s.classSectionId !== selectedClassId && s.classId !== selectedClassId)
+    );
+
+    if (roomConflict) {
+      const conflictingClassId = roomConflict.classSectionId || roomConflict.classId;
+      const conflictingClass = classes.find(c => c.id === conflictingClassId);
+      const className = conflictingClass ? `${conflictingClass.gradeLevel} - ${conflictingClass.sectionName}` : 'another class';
+      conflicts.push(`Room "${newSlot.room}" is already occupied by ${className} during Period ${newSlot.period} on ${newSlot.day}.`);
+    }
+
+    return conflicts;
+  };
+
+  // Drag and Drop handlers
+  const handleDragStart = (e: React.DragEvent, subjectName: string) => {
+    e.dataTransfer.setData("text/plain", subjectName);
+  };
+
+  const handleDropSubject = (e: React.DragEvent, day: string, period: number) => {
+    e.preventDefault();
+    const subject = e.dataTransfer.getData("text/plain");
+    if (!subject) return;
+
+    // Default teacher matching this subject
+    const teacherForSubject = teachers.find(t => t.subjects.includes(subject)) || teachers[0];
+    const teacherName = teacherForSubject ? teacherForSubject.name : 'Unassigned';
+
+    // Default room for current class
+    const currentClass = getSelectedClass();
+    const room = currentClass ? currentClass.roomNo : 'Room 701';
+
+    setNewSlot({
+      day,
+      period,
+      subject,
+      teacher: teacherName,
+      room
+    });
+    setSlotToEditId(null);
+    setIsAddingSlot(true);
+  };
 
   // PDF Transcript Report Card Exporter
   const generateReportCardPdf = (student: Student, classSection: ClassSection) => {
@@ -190,35 +286,144 @@ export default function AcademicsModule({
 
   const handleAddSlot = (e: React.FormEvent) => {
     e.preventDefault();
-    setTimetableSlots([...timetableSlots, newSlot]);
+    const slotId = slotToEditId || `slot-${Date.now()}`;
+    const slotToAdd = {
+      id: slotId,
+      classSectionId: selectedClassId,
+      dayOfWeek: newSlot.day,
+      period: newSlot.period,
+      subjectId: newSlot.subject,
+      teacherId: newSlot.teacher,
+      room: newSlot.room,
+      startTime: getPeriodTime(newSlot.period).start,
+      endTime: getPeriodTime(newSlot.period).end
+    };
+
+    onAddTimetableSlot(slotToAdd);
     setIsAddingSlot(false);
+    setSlotToEditId(null);
   };
 
   const downloadTimetablePdf = () => {
     const doc = new jsPDF();
-    doc.setFillColor(10, 19, 48);
-    doc.rect(0, 0, 210, 30, 'F');
+    
+    // Header banner
+    doc.setFillColor(10, 19, 48); // Navy 900
+    doc.rect(0, 0, 210, 38, 'F');
+    doc.setFillColor(244, 194, 76); // Gold strip
+    doc.rect(0, 38, 210, 2.5, 'F');
+
     doc.setTextColor(255, 255, 255);
-    doc.setFontSize(14);
-    doc.text('CLASS TIMETABLE', 15, 18);
+    doc.setFont('Times', 'italic');
+    doc.setFontSize(20);
+    doc.text('EduSphere Academy Academic Timetable', 15, 18);
+    doc.setFont('Helvetica', 'normal');
     doc.setFontSize(8);
-    doc.text(`Academic Division Schedule for Class: ${getSelectedClass()?.gradeLevel}`, 15, 25);
+    doc.text('OFFICIAL WEEKLY SCHEDULE & PERIOD REGISTRY', 15, 26);
 
+    // Metadata
     doc.setTextColor(10, 19, 48);
-    doc.rect(15, 40, 180, 120);
-    
-    // Draw grid layout mock
     doc.setFontSize(10);
-    doc.text('Monday', 20, 50);
-    doc.text('Calculus AB - 08:30', 20, 58);
+    doc.setFont('Helvetica', 'bold');
     
-    doc.text('Tuesday', 80, 50);
-    doc.text('Biology - 09:30', 80, 58);
+    if (timetableMode === 'class') {
+      const activeClass = getSelectedClass();
+      doc.text(`Class Division: ${activeClass?.gradeLevel || 'Unknown'} - Section ${activeClass?.sectionName || ''}`, 15, 50);
+      doc.text(`Class Room: ${activeClass?.roomNo || 'Unassigned'}`, 120, 50);
+    } else {
+      const activeTeacherName = teachers.find(t => t.id === selectedTeacherId)?.name || 'Teacher';
+      doc.text(`Teacher Personal View: ${activeTeacherName}`, 15, 50);
+      doc.text(`Department: ${teachers.find(t => t.id === selectedTeacherId)?.department || ''}`, 120, 50);
+    }
+    
+    doc.setFont('Helvetica', 'normal');
+    doc.text(`Academic Year: 2026-2027`, 15, 56);
+    doc.text(`Generated On: ${new Date().toLocaleDateString()}`, 120, 56);
 
-    doc.text('Wednesday', 140, 50);
-    doc.text('English Lit - 10:30', 140, 58);
+    // Draw weekly timetable table grid
+    let currentY = 65;
+    
+    // Draw table header
+    doc.setFillColor(10, 19, 48);
+    doc.rect(15, currentY, 180, 8, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFontSize(8);
+    doc.setFont('Helvetica', 'bold');
+    doc.text('Day', 17, currentY + 5);
+    
+    periods.forEach((p, idx) => {
+      const time = getPeriodTime(p);
+      doc.text(`Period ${p} (${time.start})`, 40 + (idx * 26), currentY + 5);
+    });
 
-    doc.save(`Timetable_${getSelectedClass()?.gradeLevel}.pdf`);
+    currentY += 8;
+    doc.setTextColor(10, 19, 48);
+    doc.setFont('Helvetica', 'normal');
+    doc.setFontSize(7);
+
+    days.forEach((day, dIdx) => {
+      // Alternate row backgrounds
+      if (dIdx % 2 === 1) {
+        doc.setFillColor(245, 247, 250);
+        doc.rect(15, currentY, 180, 16, 'F');
+      }
+      
+      // Draw row border
+      doc.setDrawColor(220, 225, 230);
+      doc.rect(15, currentY, 180, 16);
+      
+      doc.setFont('Helvetica', 'bold');
+      doc.text(day, 17, currentY + 9);
+      doc.setFont('Helvetica', 'normal');
+
+      periods.forEach((period, pIdx) => {
+        let slot;
+        if (timetableMode === 'class') {
+          slot = (timetableSlots || []).find(
+            s => (s.classSectionId === selectedClassId || s.classId === selectedClassId) &&
+                 (s.dayOfWeek === day || s.day === day) &&
+                 s.period === period
+          );
+        } else {
+          const activeTeacherName = teachers.find(t => t.id === selectedTeacherId)?.name || '';
+          slot = (timetableSlots || []).find(
+            s => (s.teacherId === activeTeacherName || s.teacher === activeTeacherName) &&
+                 (s.dayOfWeek === day || s.day === day) &&
+                 s.period === period
+          );
+        }
+
+        if (slot) {
+          const subjectText = slot.subjectId || slot.subject || '';
+          const infoText = timetableMode === 'class' 
+            ? (slot.teacherId || slot.teacher || '')
+            : (classes.find(c => c.id === (slot.classSectionId || slot.classId))?.gradeLevel || 'Class');
+          const roomText = slot.room || '';
+
+          doc.setFont('Helvetica', 'bold');
+          doc.text(subjectText.length > 15 ? subjectText.substring(0, 13) + '..' : subjectText, 40 + (pIdx * 26), currentY + 5);
+          doc.setFont('Helvetica', 'normal');
+          doc.text(infoText.length > 15 ? infoText.substring(0, 13) + '..' : infoText, 40 + (pIdx * 26), currentY + 10);
+          doc.setTextColor(180, 140, 40); // Goldish color for room
+          doc.text(roomText, 40 + (pIdx * 26), currentY + 14);
+          doc.setTextColor(10, 19, 48);
+        } else {
+          doc.setTextColor(160, 170, 180);
+          doc.text('-- Empty --', 40 + (pIdx * 26), currentY + 9);
+          doc.setTextColor(10, 19, 48);
+        }
+      });
+
+      currentY += 16;
+    });
+
+    // Add footer signature space
+    doc.setFontSize(8);
+    doc.setTextColor(10, 19, 48);
+    doc.text('Academic Dean Signature: _______________________', 15, currentY + 15);
+    doc.text('Date Printed: ' + new Date().toLocaleDateString(), 130, currentY + 15);
+
+    doc.save(`Timetable_${timetableMode === 'class' ? getSelectedClass()?.gradeLevel : 'Teacher'}.pdf`);
   };
 
   return (
@@ -321,66 +526,197 @@ export default function AcademicsModule({
         {/* TAB 2: Timetable week grid view */}
         {activeTab === 'timetable' && (
           <div className="bg-navy-800 border border-navy-600 rounded-2xl p-5 space-y-6">
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-              <div className="flex items-center gap-3">
-                <span className="text-xs text-slate-400 font-mono uppercase font-semibold">VIEW DIVISION:</span>
-                <select
-                  value={selectedClassId}
-                  onChange={(e) => setSelectedClassId(e.target.value)}
-                  className="bg-navy-950 border border-navy-600 rounded-xl px-3 py-2 text-xs text-white"
-                >
-                  {classes.map(c => (
-                    <option key={c.id} value={c.id}>{c.gradeLevel} - {c.sectionName}</option>
+            
+            {/* Draggable Subjects Palette Panel */}
+            {timetableMode === 'class' && (
+              <div className="bg-navy-950 border border-navy-600/40 p-4 rounded-xl space-y-2.5">
+                <span className="text-[10px] text-slate-400 font-mono tracking-wider uppercase block">
+                  🛠️ Drag & Drop Course Scheduler (Drag a subject card to any empty timetable slot below)
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  {timetableSubjects.map(sub => (
+                    <div
+                      key={sub.name}
+                      draggable
+                      onDragStart={(e) => handleDragStart(e, sub.name)}
+                      className={`px-3 py-2 rounded-xl text-xs font-bold font-sans cursor-grab border hover:brightness-110 active:cursor-grabbing select-none transition ${sub.color}`}
+                    >
+                      :: {sub.name}
+                    </div>
                   ))}
-                </select>
+                </div>
+              </div>
+            )}
+
+            {/* Timetable Header Filters and Mode Toggles */}
+            <div className="flex flex-col xl:flex-row items-center justify-between gap-4 border-b border-navy-600/60 pb-5">
+              <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 w-full xl:w-auto">
+                <div className="flex bg-navy-950 p-1 rounded-xl border border-navy-600">
+                  <button
+                    onClick={() => setTimetableMode('class')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                      timetableMode === 'class' ? 'bg-gold-400 text-navy-950' : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    Class Schedule
+                  </button>
+                  <button
+                    onClick={() => setTimetableMode('teacher')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                      timetableMode === 'teacher' ? 'bg-gold-400 text-navy-950' : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    Teacher Personal View
+                  </button>
+                </div>
+
+                {timetableMode === 'class' ? (
+                  <div className="flex items-center gap-3">
+                    <span className="text-xs text-slate-400 font-mono uppercase font-semibold">DIVISION:</span>
+                    <select
+                      value={selectedClassId}
+                      onChange={(e) => setSelectedClassId(e.target.value)}
+                      className="bg-navy-950 border border-navy-600 rounded-xl px-3 py-2 text-xs text-white"
+                    >
+                      {classes.map(c => (
+                        <option key={c.id} value={c.id}>{c.gradeLevel} - {c.sectionName}</option>
+                      ))}
+                    </select>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-3">
+                    <span className="text-xs text-slate-400 font-mono uppercase font-semibold">SELECT FACULTY:</span>
+                    <select
+                      value={selectedTeacherId}
+                      onChange={(e) => setSelectedTeacherId(e.target.value)}
+                      className="bg-navy-950 border border-navy-600 rounded-xl px-3 py-2 text-xs text-white"
+                    >
+                      {teachers.map(t => (
+                        <option key={t.id} value={t.id}>{t.name} ({t.department})</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
                 <button
                   onClick={downloadTimetablePdf}
                   className="px-3.5 py-1.5 bg-navy-900 border border-navy-600 rounded-xl text-xs text-white hover:bg-navy-950 flex items-center gap-1.5 font-semibold cursor-pointer"
                 >
                   <Download className="h-3.5 w-3.5 text-gold-400" />
-                  Download Timetable PDF
+                  Print Schedule (PDF)
                 </button>
-                <button
-                  onClick={() => setIsAddingSlot(true)}
-                  className="px-3.5 py-1.5 bg-gold-400 text-navy-950 hover:bg-gold-500 rounded-xl text-xs font-bold transition flex items-center gap-1 cursor-pointer"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  Add Period Slot
-                </button>
+                {timetableMode === 'class' && (
+                  <button
+                    onClick={() => {
+                      setNewSlot({
+                        day: 'Monday',
+                        period: 1,
+                        subject: 'Algebra I',
+                        teacher: teachers[0]?.name || 'Unassigned',
+                        room: 'Room 701'
+                      });
+                      setSlotToEditId(null);
+                      setIsAddingSlot(true);
+                    }}
+                    className="px-3.5 py-1.5 bg-gold-400 text-navy-950 hover:bg-gold-500 rounded-xl text-xs font-bold transition flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Add period Slot
+                  </button>
+                )}
               </div>
             </div>
 
             {/* Weekly calendar matrix display */}
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm border-collapse">
+              <table className="w-full text-left text-sm border-collapse min-w-[700px]">
                 <thead>
                   <tr className="border-b border-navy-600 text-slate-400 text-xs font-mono uppercase bg-navy-900/60">
-                    <th className="p-3 font-semibold w-24">Day</th>
-                    {periods.map(p => (
-                      <th key={p} className="p-3 font-semibold text-center">Period {p}</th>
-                    ))}
+                    <th className="p-3 font-semibold w-28">Day</th>
+                    {periods.map(p => {
+                      const time = getPeriodTime(p);
+                      return (
+                        <th key={p} className="p-3 font-semibold text-center border-l border-navy-600/40">
+                          <span className="block">Period {p}</span>
+                          <span className="text-[10px] text-slate-500 font-mono tracking-tight font-normal lowercase">{time.start}-{time.end}</span>
+                        </th>
+                      );
+                    })}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-navy-600/40 font-medium">
                   {days.map(day => (
-                    <tr key={day} className="hover:bg-navy-850/10">
-                      <td className="p-3 text-slate-300 font-semibold">{day}</td>
+                    <tr key={day} className="hover:bg-navy-850/15">
+                      <td className="p-3 text-slate-300 font-semibold bg-navy-900/10 font-sans">{day}</td>
                       {periods.map(period => {
-                        const slot = timetableSlots.find(s => s.day === day && s.period === period);
+                        let slot;
+                        if (timetableMode === 'class') {
+                          slot = (timetableSlots || []).find(
+                            s => (s.classSectionId === selectedClassId || s.classId === selectedClassId) &&
+                                 (s.dayOfWeek === day || s.day === day) &&
+                                 s.period === period
+                          );
+                        } else {
+                          const activeTeacherName = teachers.find(t => t.id === selectedTeacherId)?.name || '';
+                          slot = (timetableSlots || []).find(
+                            s => (s.teacherId === activeTeacherName || s.teacher === activeTeacherName) &&
+                                 (s.dayOfWeek === day || s.day === day) &&
+                                 s.period === period
+                          );
+                        }
+
                         return (
-                          <td key={period} className="p-2 text-center h-20">
+                          <td
+                            key={period}
+                            onDragOver={(e) => e.preventDefault()}
+                            onDrop={(e) => handleDropSubject(e, day, period)}
+                            className="p-2 border-l border-navy-600/30 text-center h-22 w-32 relative group"
+                          >
                             {slot ? (
-                              <div className="bg-navy-900/80 border-l-3 border-gold-400 p-2.5 rounded-xl h-full flex flex-col justify-between text-left space-y-1">
-                                <span className="text-[11px] font-bold text-white truncate leading-none">{slot.subject}</span>
-                                <span className="text-[9px] text-slate-400 truncate leading-none">{slot.teacher}</span>
+                              <div
+                                onClick={() => {
+                                  if (timetableMode !== 'class') return; // Read-only for teacher view
+                                  setNewSlot({
+                                    day: slot.dayOfWeek || slot.day || 'Monday',
+                                    period: slot.period,
+                                    subject: slot.subjectId || slot.subject || 'Algebra I',
+                                    teacher: slot.teacherId || slot.teacher || 'Unassigned',
+                                    room: slot.room || 'Room 701'
+                                  });
+                                  setSlotToEditId(slot.id);
+                                  setIsAddingSlot(true);
+                                }}
+                                className="bg-navy-900/90 border-l-3 border-gold-400 p-2 rounded-xl h-full flex flex-col justify-between text-left space-y-0.5 hover:border-gold-300/80 cursor-pointer shadow-sm hover:bg-navy-950 transition-all"
+                              >
+                                <span className="text-[11px] font-bold text-white truncate leading-tight">{slot.subjectId || slot.subject}</span>
+                                {timetableMode === 'class' ? (
+                                  <span className="text-[9px] text-slate-400 truncate leading-none">{slot.teacherId || slot.teacher}</span>
+                                ) : (
+                                  <span className="text-[9px] text-indigo-300 truncate leading-none">
+                                    {classes.find(c => c.id === (slot.classSectionId || slot.classId))?.gradeLevel || 'Class'}
+                                  </span>
+                                )}
                                 <span className="text-[9px] text-gold-400/80 font-mono leading-none">{slot.room}</span>
                               </div>
                             ) : (
-                              <div className="border border-dashed border-navy-600/40 rounded-xl h-full flex items-center justify-center text-[10px] text-slate-500 hover:text-white hover:border-gold-400/30 transition cursor-pointer">
-                                + Empty
+                              <div
+                                onClick={() => {
+                                  if (timetableMode !== 'class') return;
+                                  setNewSlot({
+                                    day,
+                                    period,
+                                    subject: 'Algebra I',
+                                    teacher: teachers[0]?.name || 'Unassigned',
+                                    room: 'Room 701'
+                                  });
+                                  setSlotToEditId(null);
+                                  setIsAddingSlot(true);
+                                }}
+                                className="border border-dashed border-navy-600/40 rounded-xl h-full flex items-center justify-center text-[10px] text-slate-500 hover:text-gold-400/70 hover:border-gold-400/30 transition cursor-pointer"
+                              >
+                                + Slot
                               </div>
                             )}
                           </td>
@@ -392,37 +728,73 @@ export default function AcademicsModule({
               </table>
             </div>
 
-            {/* Timetable edit modal slot */}
+            {/* Timetable Edit / Add slot Drawer-style modal */}
             {isAddingSlot && (
-              <div className="fixed inset-0 bg-navy-950/80 backdrop-blur-sm z-50 flex items-center justify-center">
-                <form onSubmit={handleAddSlot} className="bg-navy-900 border border-navy-600 rounded-2xl max-w-sm w-full p-6 space-y-4 text-xs">
-                  <div className="flex items-center justify-between border-b border-navy-600 pb-2">
-                    <h3 className="font-serif text-base font-bold text-white">Add Timetable slot period</h3>
-                    <button type="button" onClick={() => setIsAddingSlot(false)} className="text-slate-400 hover:text-white">✕</button>
+              <div className="fixed inset-0 bg-navy-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+                <form onSubmit={handleAddSlot} className="bg-navy-900 border border-navy-600 rounded-2xl max-w-md w-full p-6 space-y-4 text-xs shadow-2xl relative">
+                  <div className="flex items-center justify-between border-b border-navy-600 pb-3">
+                    <h3 className="font-serif text-base font-bold text-white">
+                      {slotToEditId ? 'Edit Timetable Entry' : 'Schedule Academic Period'}
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsAddingSlot(false);
+                        setSlotToEditId(null);
+                      }}
+                      className="text-slate-400 hover:text-white"
+                    >
+                      ✕
+                    </button>
                   </div>
 
-                  <div>
-                    <label className="block text-slate-400 mb-1">Weekday *</label>
-                    <select
-                      value={newSlot.day}
-                      onChange={(e) => setNewSlot({ ...newSlot, day: e.target.value })}
-                      className="w-full bg-navy-950 border border-navy-600 rounded-lg p-2 text-white"
-                    >
-                      {days.map(d => <option key={d} value={d}>{d}</option>)}
-                    </select>
+                  {/* LIVE CONFLICT WARNING BANNERS */}
+                  {checkConflicts().length > 0 && (
+                    <div className="bg-amber-400/10 border border-amber-400/20 text-amber-300 p-3 rounded-xl space-y-1">
+                      {checkConflicts().map((conflict, i) => (
+                        <p key={i} className="leading-relaxed font-semibold">{conflict}</p>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-slate-400 mb-1">Weekday *</label>
+                      <select
+                        value={newSlot.day}
+                        onChange={(e) => setNewSlot({ ...newSlot, day: e.target.value })}
+                        className="w-full bg-navy-950 border border-navy-600 rounded-lg p-2.5 text-white"
+                      >
+                        {days.map(d => <option key={d} value={d}>{d}</option>)}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-slate-400 mb-1">Period Number *</label>
+                      <select
+                        value={newSlot.period}
+                        onChange={(e) => setNewSlot({ ...newSlot, period: parseInt(e.target.value) })}
+                        className="w-full bg-navy-950 border border-navy-600 rounded-lg p-2.5 text-white"
+                      >
+                        {periods.map(p => <option key={p} value={p}>Period {p} ({getPeriodTime(p).start})</option>)}
+                      </select>
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-slate-400 mb-1">Period number *</label>
+                      <label className="block text-slate-400 mb-1">Subject / Course *</label>
                       <select
-                        value={newSlot.period}
-                        onChange={(e) => setNewSlot({ ...newSlot, period: parseInt(e.target.value) })}
-                        className="w-full bg-navy-950 border border-navy-600 rounded-lg p-2 text-white"
+                        value={newSlot.subject}
+                        onChange={(e) => setNewSlot({ ...newSlot, subject: e.target.value })}
+                        className="w-full bg-navy-950 border border-navy-600 rounded-lg p-2.5 text-white"
                       >
-                        {periods.map(p => <option key={p} value={p}>Period {p}</option>)}
+                        {timetableSubjects.map(sub => (
+                          <option key={sub.name} value={sub.name}>{sub.name}</option>
+                        ))}
                       </select>
                     </div>
+
                     <div>
                       <label className="block text-slate-400 mb-1">Class Room *</label>
                       <input
@@ -430,21 +802,9 @@ export default function AcademicsModule({
                         required
                         value={newSlot.room}
                         onChange={(e) => setNewSlot({ ...newSlot, room: e.target.value })}
-                        className="w-full bg-navy-950 border border-navy-600 rounded-lg p-2 text-white"
+                        className="w-full bg-navy-950 border border-navy-600 rounded-lg p-2.5 text-white"
                       />
                     </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-slate-400 mb-1">Subject Course *</label>
-                    <input
-                      type="text"
-                      required
-                      value={newSlot.subject}
-                      onChange={(e) => setNewSlot({ ...newSlot, subject: e.target.value })}
-                      placeholder="e.g. Quantum Physics"
-                      className="w-full bg-navy-950 border border-navy-600 rounded-lg p-2 text-white"
-                    />
                   </div>
 
                   <div>
@@ -452,15 +812,42 @@ export default function AcademicsModule({
                     <select
                       value={newSlot.teacher}
                       onChange={(e) => setNewSlot({ ...newSlot, teacher: e.target.value })}
-                      className="w-full bg-navy-950 border border-navy-600 rounded-lg p-2 text-white"
+                      className="w-full bg-navy-950 border border-navy-600 rounded-lg p-2.5 text-white"
                     >
-                      {teachers.map(t => <option key={t.id} value={t.name}>{t.name}</option>)}
+                      {teachers.map(t => <option key={t.id} value={t.name}>{t.name} ({t.department})</option>)}
                     </select>
                   </div>
 
-                  <div className="flex gap-2 justify-end pt-3 border-t border-navy-600">
-                    <button type="button" onClick={() => setIsAddingSlot(false)} className="px-3 py-1.5 bg-navy-800 rounded-lg text-white">Cancel</button>
-                    <button type="submit" className="px-3.5 py-1.5 bg-gold-400 text-navy-950 rounded-lg font-bold">Add Period</button>
+                  <div className="flex gap-2 justify-between pt-4 border-t border-navy-600">
+                    <div>
+                      {slotToEditId && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteSlot(slotToEditId)}
+                          className="px-3.5 py-2 bg-red-950 hover:bg-red-900 border border-red-500/30 text-red-300 rounded-lg font-bold"
+                        >
+                          Delete Entry
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsAddingSlot(false);
+                          setSlotToEditId(null);
+                        }}
+                        className="px-3.5 py-2 bg-navy-800 rounded-lg text-white font-semibold"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        className="px-4 py-2 bg-gold-400 hover:bg-gold-500 text-navy-950 rounded-lg font-bold shadow-md transition"
+                      >
+                        {slotToEditId ? 'Save changes' : 'Add Period'}
+                      </button>
+                    </div>
                   </div>
                 </form>
               </div>

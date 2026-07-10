@@ -14,7 +14,12 @@ import {
   Clock,
   Globe,
   PlusCircle,
-  Users
+  Users,
+  Trash2,
+  ExternalLink,
+  Lock,
+  AlertCircle,
+  Check
 } from 'lucide-react';
 import { Announcement, SecureMessage } from '../types';
 import { jsPDF } from 'jspdf';
@@ -24,13 +29,21 @@ interface CommunicationModuleProps {
   messages: SecureMessage[];
   onAddAnnouncement: (ann: Omit<Announcement, 'id' | 'date'>) => void;
   onSendMessage: (msg: Omit<SecureMessage, 'id' | 'timestamp' | 'status'>) => void;
+  onDeleteMessage?: (id: string) => void;
+  students?: any[];
+  teachers?: any[];
+  guardians?: any[];
 }
 
 export default function CommunicationModule({
   announcements,
   messages,
   onAddAnnouncement,
-  onSendMessage
+  onSendMessage,
+  onDeleteMessage,
+  students = [],
+  teachers = [],
+  guardians = []
 }: CommunicationModuleProps) {
   const [activeSubTab, setActiveSubTab] = useState<'notices' | 'inbox' | 'transcribe'>('notices');
 
@@ -46,6 +59,130 @@ export default function CommunicationModule({
   // Inbox States
   const [activeMessageId, setActiveMessageId] = useState<string>(messages[0]?.id || '');
   const [replyText, setReplyText] = useState('');
+
+  // Compose Email States
+  const [isComposing, setIsComposing] = useState(false);
+  const [composeForm, setComposeForm] = useState({
+    recipientType: 'internal' as 'internal' | 'outside',
+    recipientEmail: '',
+    internalRecipientId: '',
+    subject: '',
+    body: ''
+  });
+  const [sendingEmailStatus, setSendingEmailStatus] = useState<{
+    loading: boolean;
+    success?: boolean;
+    message?: string;
+  } | null>(null);
+
+  // Combine students, teachers, and guardians to create a list of internal recipients
+  const internalRecipients = [
+    ...teachers.map(t => ({ id: t.id, name: t.name, label: `${t.name} (Teacher — ${t.department || 'General'})`, email: t.email, role: 'Teacher' as const })),
+    ...students.map(s => ({ id: s.id, name: s.name, label: `${s.name} (Student — ${s.gradeLevel || 'General'})`, email: s.email, role: 'Student' as const })),
+    ...guardians.map(g => ({ id: g.id, name: g.name, label: `${g.name} (Parent — ${g.relationship || 'Guardian'})`, email: g.email, role: 'Parent' as const }))
+  ];
+
+  const handleComposeSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSendingEmailStatus({ loading: true });
+
+    let finalRecipientId = '';
+    let finalRecipientName = '';
+    let finalRecipientRole: 'Admin' | 'Teacher' | 'Parent' | 'Student' = 'Parent';
+
+    if (composeForm.recipientType === 'outside') {
+      if (!composeForm.recipientEmail.trim() || !composeForm.recipientEmail.includes('@')) {
+        setSendingEmailStatus({
+          loading: false,
+          success: false,
+          message: "Please enter a valid outside email address."
+        });
+        return;
+      }
+      finalRecipientId = `outside-${Date.now()}`;
+      finalRecipientName = composeForm.recipientEmail;
+      finalRecipientRole = 'Parent'; // external placeholder role
+
+      // Post to backend to dispatch a real email
+      try {
+        const response = await fetch('/api/send-email', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            to: composeForm.recipientEmail,
+            subject: composeForm.subject,
+            body: composeForm.body,
+            senderName: 'EduSphere Admin Office'
+          })
+        });
+
+        const data = await response.json();
+        if (!response.ok) {
+          throw new Error(data.error || 'Failed to dispatch external email.');
+        }
+
+        setSendingEmailStatus({
+          loading: false,
+          success: true,
+          message: data.message || "Email delivered successfully to the outside mail!"
+        });
+      } catch (err: any) {
+        console.error("External email error:", err);
+        setSendingEmailStatus({
+          loading: false,
+          success: false,
+          message: err.message || "Could not dispatch external email."
+        });
+        return;
+      }
+    } else {
+      // Internal message
+      const selected = internalRecipients.find(r => r.id === composeForm.internalRecipientId);
+      if (!selected) {
+        setSendingEmailStatus({
+          loading: false,
+          success: false,
+          message: "Please select a valid internal recipient."
+        });
+        return;
+      }
+      finalRecipientId = selected.id;
+      finalRecipientName = selected.name;
+      finalRecipientRole = selected.role;
+
+      setSendingEmailStatus({
+        loading: false,
+        success: true,
+        message: "Secure internal message sent successfully!"
+      });
+    }
+
+    // Save/log message inside Firestore state
+    onSendMessage({
+      senderId: 'current-admin-user',
+      senderName: 'Admin Principal Office',
+      senderRole: 'Admin',
+      recipientId: finalRecipientId,
+      recipientName: finalRecipientName,
+      subject: composeForm.subject,
+      body: composeForm.body
+    });
+
+    // Reset composer after some display time
+    setTimeout(() => {
+      setIsComposing(false);
+      setSendingEmailStatus(null);
+      setComposeForm({
+        recipientType: 'internal',
+        recipientEmail: '',
+        internalRecipientId: '',
+        subject: '',
+        body: ''
+      });
+    }, 2000);
+  };
 
   // AI Transcription States
   const [isRecording, setIsRecording] = useState(false);
@@ -430,73 +567,303 @@ export default function CommunicationModule({
 
         {/* PANEL 2: Secure Email thread chat inbox */}
         {activeSubTab === 'inbox' && (
-          <div className="bg-navy-800 border border-navy-600 rounded-2xl overflow-hidden grid grid-cols-1 md:grid-cols-3 h-[500px]">
-            {/* Thread side Rail */}
-            <div className="border-r border-navy-600/80 overflow-y-auto divide-y divide-navy-600/40">
-              <div className="p-4 bg-navy-900/40">
-                <span className="text-[10px] text-slate-400 font-mono tracking-wider uppercase font-bold">Inbox Threads</span>
-              </div>
-              {messages.map(msg => (
-                <div
-                  key={msg.id}
-                  onClick={() => setActiveMessageId(msg.id)}
-                  className={`p-4 cursor-pointer transition ${
-                    activeMessageId === msg.id ? 'bg-navy-850' : 'hover:bg-navy-850/40'
-                  }`}
-                >
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="font-semibold text-xs text-white truncate max-w-[120px]">{msg.senderName}</span>
-                    <span className="text-[9px] text-slate-400 font-mono">{new Date(msg.timestamp).toLocaleDateString()}</span>
-                  </div>
-                  <h5 className="text-xs text-gold-400 font-medium truncate mb-1">{msg.subject}</h5>
-                  <p className="text-[11px] text-slate-400 truncate leading-snug">{msg.body}</p>
+          <div className="space-y-4">
+            <div className="bg-navy-800 border border-navy-600 rounded-2xl overflow-hidden grid grid-cols-1 md:grid-cols-3 h-[500px]">
+              {/* Thread side Rail */}
+              <div className="border-r border-navy-600/80 overflow-y-auto divide-y divide-navy-600/40">
+                <div className="p-4 bg-navy-900/40 flex items-center justify-between gap-2 border-b border-navy-600/60">
+                  <span className="text-[10px] text-slate-400 font-mono tracking-wider uppercase font-bold">Inbox Threads</span>
+                  <button
+                    onClick={() => setIsComposing(true)}
+                    className="px-3 py-1.5 bg-gold-400 text-navy-950 hover:bg-gold-500 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer transition shadow-md shadow-gold-400/10"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Compose
+                  </button>
                 </div>
-              ))}
-            </div>
-
-            {/* Chat viewport box */}
-            <div className="md:col-span-2 flex flex-col justify-between h-full bg-navy-900/10">
-              {activeMessage ? (
-                <>
-                  <div className="p-5 border-b border-navy-600/60 bg-navy-900/30 flex items-center justify-between">
-                    <div>
-                      <h4 className="font-serif font-bold text-white text-base leading-none">{activeMessage.subject}</h4>
-                      <p className="text-xs text-slate-400 mt-2">
-                        From: <strong>{activeMessage.senderName}</strong> ({activeMessage.senderRole})
-                      </p>
-                    </div>
-                    <span className="text-[10px] text-slate-400 font-mono">{activeMessage.timestamp}</span>
-                  </div>
-
-                  <div className="flex-1 p-5 overflow-y-auto space-y-4">
-                    <div className="bg-navy-800 p-4 rounded-2xl border border-navy-600 text-xs text-slate-200 leading-relaxed max-w-[90%]">
-                      {activeMessage.body}
-                    </div>
-                  </div>
-
-                  {/* Reply Form Footer */}
-                  <form onSubmit={handleReplySubmit} className="p-4 border-t border-navy-600 bg-navy-900/40 flex items-center gap-3">
-                    <input
-                      type="text"
-                      value={replyText}
-                      onChange={(e) => setReplyText(e.target.value)}
-                      placeholder="Type secure reply..."
-                      className="flex-1 bg-navy-950 border border-navy-600 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-gold-400"
-                    />
-                    <button
-                      type="submit"
-                      disabled={!replyText.trim()}
-                      className="px-4 py-2.5 bg-gold-400 text-navy-950 hover:bg-gold-500 disabled:opacity-40 rounded-xl text-xs font-bold transition flex items-center gap-1 cursor-pointer"
+                {messages.length === 0 ? (
+                  <p className="p-4 text-[11px] text-slate-400 text-center">No messages found.</p>
+                ) : (
+                  messages.map(msg => (
+                    <div
+                      key={msg.id}
+                      onClick={() => setActiveMessageId(msg.id)}
+                      className={`p-4 cursor-pointer transition group relative flex flex-col justify-between ${
+                        activeMessageId === msg.id ? 'bg-navy-850' : 'hover:bg-navy-850/40'
+                      }`}
                     >
-                      <Send className="h-4 w-4" />
-                      Reply
-                    </button>
-                  </form>
-                </>
-              ) : (
-                <p className="text-xs text-slate-400 text-center py-20 m-auto">No thread active.</p>
-              )}
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="font-semibold text-xs text-white truncate max-w-[120px]">{msg.senderName}</span>
+                        <span className="text-[9px] text-slate-400 font-mono">{new Date(msg.timestamp).toLocaleDateString()}</span>
+                      </div>
+                      
+                      <div className="flex items-center justify-between">
+                        <h5 className="text-xs text-gold-400 font-medium truncate mb-1 flex-1 pr-6">{msg.subject}</h5>
+                        
+                        {/* Inline Delete Thread Button */}
+                        {onDeleteMessage && (
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (confirm(`Are you sure you want to permanently delete the thread: "${msg.subject}"?`)) {
+                                onDeleteMessage(msg.id);
+                                if (activeMessageId === msg.id) {
+                                  const remaining = messages.filter(m => m.id !== msg.id);
+                                  setActiveMessageId(remaining[0]?.id || '');
+                                }
+                              }
+                            }}
+                            className="opacity-0 group-hover:opacity-100 absolute right-4 top-4 p-1 text-slate-400 hover:text-red-400 rounded transition cursor-pointer bg-navy-900/80 hover:bg-navy-950"
+                            title="Delete thread"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+
+                      <p className="text-[11px] text-slate-400 truncate leading-snug">{msg.body}</p>
+
+                      <div className="flex gap-1.5 mt-2">
+                        {msg.recipientId.startsWith('outside-') || msg.recipientName.includes('@') ? (
+                          <span className="text-[8px] bg-sky-400/10 text-sky-400 border border-sky-400/20 rounded px-1.5 py-0.5 font-mono flex items-center gap-0.5">
+                            <ExternalLink className="h-2.3 w-2.3" /> Outside Mail
+                          </span>
+                        ) : (
+                          <span className="text-[8px] bg-teal-400/10 text-teal-300 border border-teal-400/20 rounded px-1.5 py-0.5 font-mono flex items-center gap-0.5">
+                            <Lock className="h-2.3 w-2.3" /> Secure Internal
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              {/* Chat viewport box */}
+              <div className="md:col-span-2 flex flex-col justify-between h-full bg-navy-900/10">
+                {activeMessage ? (
+                  <>
+                    <div className="p-5 border-b border-navy-600/60 bg-navy-900/30 flex items-center justify-between">
+                      <div>
+                        <h4 className="font-serif font-bold text-white text-base leading-none flex items-center gap-2">
+                          {activeMessage.subject}
+                          {activeMessage.recipientId.startsWith('outside-') || activeMessage.recipientName.includes('@') ? (
+                            <span className="text-[9px] bg-sky-400/10 text-sky-400 border border-sky-400/20 rounded px-2 py-0.5 font-mono flex items-center gap-0.5 font-normal">
+                              <ExternalLink className="h-2 w-2" /> Sent to Outside Mail
+                            </span>
+                          ) : (
+                            <span className="text-[9px] bg-teal-400/10 text-teal-300 border border-teal-400/20 rounded px-2 py-0.5 font-mono flex items-center gap-0.5 font-normal">
+                              <Lock className="h-2 w-2" /> Secure Internal
+                            </span>
+                          )}
+                        </h4>
+                        <p className="text-xs text-slate-400 mt-2">
+                          From: <strong>{activeMessage.senderName}</strong> ({activeMessage.senderRole}) &rarr; To: <strong>{activeMessage.recipientName}</strong>
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <span className="text-[10px] text-slate-400 font-mono">{activeMessage.timestamp}</span>
+                        {onDeleteMessage && (
+                          <button
+                            onClick={() => {
+                              if (confirm(`Are you sure you want to permanently delete this thread: "${activeMessage.subject}"?`)) {
+                                onDeleteMessage(activeMessage.id);
+                                const remaining = messages.filter(m => m.id !== activeMessage.id);
+                                setActiveMessageId(remaining[0]?.id || '');
+                              }
+                            }}
+                            className="p-1.5 text-slate-400 hover:text-red-400 hover:bg-red-400/10 rounded-lg transition cursor-pointer"
+                            title="Delete thread"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex-1 p-5 overflow-y-auto space-y-4">
+                      <div className="bg-navy-800 p-4 rounded-2xl border border-navy-600 text-xs text-slate-200 leading-relaxed max-w-[90%] whitespace-pre-wrap">
+                        {activeMessage.body}
+                      </div>
+                    </div>
+
+                    {/* Reply Form Footer */}
+                    <form onSubmit={handleReplySubmit} className="p-4 border-t border-navy-600 bg-navy-900/40 flex items-center gap-3">
+                      <input
+                        type="text"
+                        value={replyText}
+                        onChange={(e) => setReplyText(e.target.value)}
+                        placeholder="Type secure reply..."
+                        className="flex-1 bg-navy-950 border border-navy-600 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-gold-400"
+                      />
+                      <button
+                        type="submit"
+                        disabled={!replyText.trim()}
+                        className="px-4 py-2.5 bg-gold-400 text-navy-950 hover:bg-gold-500 disabled:opacity-40 rounded-xl text-xs font-bold transition flex items-center gap-1 cursor-pointer"
+                      >
+                        <Send className="h-4 w-4" />
+                        Reply
+                      </button>
+                    </form>
+                  </>
+                ) : (
+                  <p className="text-xs text-slate-400 text-center py-20 m-auto">No thread active.</p>
+                )}
+              </div>
             </div>
+
+            {/* Compose Secure Email Modal */}
+            {isComposing && (
+              <div className="fixed inset-0 bg-navy-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+                <form onSubmit={handleComposeSubmit} className="bg-navy-900 border border-navy-600 rounded-2xl max-w-lg w-full p-6 space-y-4 text-xs shadow-2xl">
+                  <div className="flex items-center justify-between border-b border-navy-600 pb-3">
+                    <h3 className="font-serif text-lg font-bold text-white flex items-center gap-2">
+                      <Mail className="h-5 w-5 text-gold-400" />
+                      Compose Secure Mail
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setIsComposing(false)}
+                      className="text-slate-400 hover:text-white text-base cursor-pointer"
+                    >
+                      ✕
+                    </button>
+                  </div>
+
+                  {sendingEmailStatus?.success === true ? (
+                    <div className="p-4 bg-teal-500/10 border border-teal-500/30 rounded-xl text-teal-300 flex items-start gap-2.5">
+                      <Check className="h-5 w-5 text-teal-400 shrink-0 mt-0.5" />
+                      <div>
+                        <strong className="font-bold block">Transmission Successful!</strong>
+                        <p className="text-[11px] text-slate-300 mt-1">{sendingEmailStatus.message}</p>
+                      </div>
+                    </div>
+                  ) : sendingEmailStatus?.success === false ? (
+                    <div className="p-4 bg-red-500/10 border border-red-500/30 rounded-xl text-red-300 flex items-start gap-2.5">
+                      <AlertCircle className="h-5 w-5 text-red-400 shrink-0 mt-0.5" />
+                      <div>
+                        <strong className="font-bold block">Transmission Failed</strong>
+                        <p className="text-[11px] text-slate-300 mt-1">{sendingEmailStatus.message}</p>
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {(!sendingEmailStatus || sendingEmailStatus.loading) && (
+                    <>
+                      <div>
+                        <label className="block text-slate-400 mb-1.5 font-medium">Recipient Channel</label>
+                        <div className="grid grid-cols-2 gap-3">
+                          <button
+                            type="button"
+                            onClick={() => setComposeForm({ ...composeForm, recipientType: 'internal' })}
+                            className={`py-2 px-3 rounded-xl border font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                              composeForm.recipientType === 'internal'
+                                ? 'bg-gold-400/10 text-gold-400 border-gold-400'
+                                : 'bg-navy-950 text-slate-400 border-navy-600 hover:border-slate-500'
+                            }`}
+                          >
+                            <Lock className="h-3.5 w-3.5" />
+                            Internal Directory
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setComposeForm({ ...composeForm, recipientType: 'outside' })}
+                            className={`py-2 px-3 rounded-xl border font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                              composeForm.recipientType === 'outside'
+                                ? 'bg-gold-400/10 text-gold-400 border-gold-400'
+                                : 'bg-navy-950 text-slate-400 border-navy-600 hover:border-slate-500'
+                            }`}
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                            Outside Mail
+                          </button>
+                        </div>
+                      </div>
+
+                      {composeForm.recipientType === 'internal' ? (
+                        <div>
+                          <label className="block text-slate-400 mb-1.5 font-medium">Select Registered Member *</label>
+                          <select
+                            required
+                            value={composeForm.internalRecipientId}
+                            onChange={(e) => setComposeForm({ ...composeForm, internalRecipientId: e.target.value })}
+                            className="w-full bg-navy-950 border border-navy-600 rounded-xl p-3 text-white focus:outline-none focus:border-gold-400 cursor-pointer text-xs"
+                          >
+                            <option value="">-- Choose student, teacher, or parent --</option>
+                            {internalRecipients.map(r => (
+                              <option key={r.id} value={r.id}>{r.label}</option>
+                            ))}
+                          </select>
+                        </div>
+                      ) : (
+                        <div>
+                          <label className="block text-slate-400 mb-1.5 font-medium font-mono">Recipient Email Address (Outside Mail) *</label>
+                          <input
+                            type="email"
+                            required
+                            value={composeForm.recipientEmail}
+                            onChange={(e) => setComposeForm({ ...composeForm, recipientEmail: e.target.value })}
+                            placeholder="e.g. parent-email@gmail.com"
+                            className="w-full bg-navy-950 border border-navy-600 rounded-xl p-3 text-white focus:outline-none focus:border-gold-400"
+                          />
+                        </div>
+                      )}
+
+                      <div>
+                        <label className="block text-slate-400 mb-1.5 font-medium">Subject / Title *</label>
+                        <input
+                          type="text"
+                          required
+                          value={composeForm.subject}
+                          onChange={(e) => setComposeForm({ ...composeForm, subject: e.target.value })}
+                          placeholder="e.g. Mid-term Assessment Report"
+                          className="w-full bg-navy-950 border border-navy-600 rounded-xl p-3 text-white focus:outline-none focus:border-gold-400"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-slate-400 mb-1.5 font-medium">Secure Email Message Body *</label>
+                        <textarea
+                          required
+                          rows={6}
+                          value={composeForm.body}
+                          onChange={(e) => setComposeForm({ ...composeForm, body: e.target.value })}
+                          placeholder="Type details of your notification or letter..."
+                          className="w-full bg-navy-950 border border-navy-600 rounded-xl p-3 text-white resize-none focus:outline-none focus:border-gold-400"
+                        />
+                      </div>
+
+                      <div className="flex gap-2.5 justify-end pt-3 border-t border-navy-600">
+                        <button
+                          type="button"
+                          onClick={() => setIsComposing(false)}
+                          className="px-4 py-2 bg-navy-850 hover:bg-navy-800 rounded-xl text-white transition cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={sendingEmailStatus?.loading}
+                          className="px-5 py-2 bg-gold-400 hover:bg-gold-500 text-navy-950 rounded-xl font-bold transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          {sendingEmailStatus?.loading ? (
+                            <>
+                              <RefreshCw className="h-4 w-4 animate-spin" />
+                              Transmitting...
+                            </>
+                          ) : (
+                            <>
+                              <Send className="h-4 w-4" />
+                              Send Secure Email
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </form>
+              </div>
+            )}
           </div>
         )}
 
