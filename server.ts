@@ -4,6 +4,7 @@ import { createServer as createViteServer } from "vite";
 import { GoogleGenAI, Type } from "@google/genai";
 import dotenv from "dotenv";
 import nodemailer from "nodemailer";
+import Stripe from "stripe";
 
 dotenv.config();
 
@@ -341,6 +342,162 @@ Analyze this data and return the response strictly in the requested JSON structu
   } catch (error: any) {
     console.error("Gemini Learning Path API Error:", error);
     res.status(500).json({ error: error.message || "An error occurred with learning path analysis" });
+  }
+});
+
+// Map user selection to the exact Stripe Price IDs provided
+const PRICE_IDS = {
+  monthly: process.env.STRIPE_PRICE_ID_MONTHLY || 'price_1TrVryBMbxh6jv0CYP2YmcFf',
+  yearly: process.env.STRIPE_PRICE_ID_YEARLY || 'price_1TrVryBMbxh6jv0CdfYcFo2n'
+};
+
+// API Route: Create Stripe Checkout Session (User Provided Pattern)
+app.post("/api/checkout/create-session", async (req, res) => {
+  const { planType, userId, userEmail } = req.body;
+
+  // 1. Validate the selected subscription plan
+  const priceId = PRICE_IDS[planType as 'monthly' | 'yearly'];
+  if (!priceId) {
+    res.status(400).json({ error: 'Invalid plan type selected.' });
+    return;
+  }
+
+  const secretKey = process.env.STRIPE_SECRET_KEY;
+  // Fallback to simulated checkout if Stripe keys are missing in preview env
+  if (!secretKey) {
+    console.warn("STRIPE_SECRET_KEY is not set. Falling back to simulated billing portal.");
+    res.json({
+      simulated: true,
+      url: `${req.headers.origin || "http://localhost:3000"}?session_id=demo_session_active&plan=${planType}`
+    });
+    return;
+  }
+
+  try {
+    // 2. Create the Stripe Checkout Session
+    const stripe = getStripe();
+    const session = await stripe.checkout.sessions.create({
+      mode: 'subscription',
+      payment_method_types: ['card'],
+      line_items: [
+        {
+          price: priceId,
+          quantity: 1,
+        },
+      ],
+      // Pass metadata to track the purchase back to Edusphere's database
+      metadata: {
+        userId: userId || 'anonymous',
+        planType: planType || 'monthly',
+        academyName: "EDUSPHERE MANAGEMENT ACADEMY"
+      },
+      customer_email: userEmail || undefined,
+      success_url: `${process.env.FRONTEND_URL || req.headers.origin || "http://localhost:3000"}?session_id={CHECKOUT_SESSION_ID}&plan=${planType}&payment=success`,
+      cancel_url: `${process.env.FRONTEND_URL || req.headers.origin || "http://localhost:3000"}?canceled=true`,
+    });
+
+    // 3. Return the session URL back to the frontend
+    res.status(200).json({ id: session.id, url: session.url });
+  } catch (error: any) {
+    console.error('Stripe Session Creation Error:', error);
+    res.status(500).json({ error: 'Failed to initialize payment gateway. Please try again.' });
+  }
+});
+
+// Lazy initializer for Stripe SDK to prevent crashing if keys are missing on startup
+let stripeInstance: Stripe | null = null;
+function getStripe(): Stripe {
+  if (!stripeInstance) {
+    const key = process.env.STRIPE_SECRET_KEY;
+    if (!key) {
+      throw new Error("STRIPE_SECRET_KEY environment variable is required");
+    }
+    stripeInstance = new Stripe(key);
+  }
+  return stripeInstance;
+}
+
+// API Route: Create Stripe Checkout Session
+app.post("/api/stripe/create-checkout-session", async (req, res) => {
+  try {
+    const { planType, userEmail, userId } = req.body;
+    const secretKey = process.env.STRIPE_SECRET_KEY;
+    
+    // Fallback to simulated Checkout if Stripe keys are missing in preview
+    if (!secretKey) {
+      console.warn("STRIPE_SECRET_KEY is not set. Falling back to simulated billing portal.");
+      res.json({
+        simulated: true,
+        url: `${req.headers.origin || "http://localhost:3000"}?session_id=demo_session_active&plan=${planType}`
+      });
+      return;
+    }
+
+    const priceId = planType === 'yearly' 
+      ? (process.env.STRIPE_PRICE_ID_YEARLY || 'price_1TrVryBMbxh6jv0CdfYcFo2n')
+      : (process.env.STRIPE_PRICE_ID_MONTHLY || 'price_1TrVryBMbxh6jv0CYP2YmcFf');
+
+    const stripe = getStripe();
+    const session = await stripe.checkout.sessions.create({
+      payment_method_types: ['card'],
+      line_items: [
+        {
+          price: priceId,
+          quantity: 1,
+        },
+      ],
+      mode: 'subscription',
+      success_url: `${process.env.FRONTEND_URL || req.headers.origin || "http://localhost:3000"}?session_id={CHECKOUT_SESSION_ID}&plan=${planType}`,
+      cancel_url: `${process.env.FRONTEND_URL || req.headers.origin || "http://localhost:3000"}?canceled=true`,
+      customer_email: userEmail || undefined,
+      client_reference_id: userId || undefined,
+      metadata: {
+        userId: userId || 'anonymous',
+        planType
+      }
+    });
+
+    res.json({ url: session.url });
+  } catch (err: any) {
+    console.error("Stripe Checkout Session Error:", err);
+    res.status(500).json({ error: err.message || "Failed to create Stripe Checkout Session" });
+  }
+});
+
+// API Route: Verify or retrieve checkout session status
+app.get("/api/stripe/checkout-session", async (req, res) => {
+  try {
+    const { sessionId } = req.query;
+    if (!sessionId) {
+      res.status(400).json({ error: "sessionId is required" });
+      return;
+    }
+
+    if (sessionId === "demo_session_active") {
+      res.json({ 
+        status: "complete", 
+        payment_status: "paid", 
+        metadata: { planType: req.query.plan || "monthly" } 
+      });
+      return;
+    }
+
+    const secretKey = process.env.STRIPE_SECRET_KEY;
+    if (!secretKey) {
+      res.status(400).json({ error: "Stripe is not configured on the server" });
+      return;
+    }
+
+    const stripe = getStripe();
+    const session = await stripe.checkout.sessions.retrieve(sessionId as string);
+    res.json({ 
+      status: session.status, 
+      payment_status: session.payment_status,
+      metadata: session.metadata
+    });
+  } catch (err: any) {
+    console.error("Stripe Retrieve Session Error:", err);
+    res.status(500).json({ error: err.message || "Failed to retrieve Stripe session" });
   }
 });
 

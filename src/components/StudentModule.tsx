@@ -26,7 +26,9 @@ import {
   HelpCircle,
   Send,
   PlayCircle,
-  BookOpen
+  BookOpen,
+  Mic,
+  MicOff
 } from 'lucide-react';
 import { Student, Guardian, FeeInvoice } from '../types';
 import { jsPDF } from 'jspdf';
@@ -109,6 +111,111 @@ export default function StudentModule({
   const [quizChecked, setQuizChecked] = useState(false);
   const [quizCorrect, setQuizCorrect] = useState(false);
   const [quizScoreAwarded, setQuizScoreAwarded] = useState(false);
+
+  // Voice Memo / Progress Dictation state
+  const [isDictating, setIsDictating] = useState(false);
+  const [dictationText, setDictationText] = useState('');
+  const [dictationUnsupported, setDictationUnsupported] = useState(false);
+  const [voiceNotes, setVoiceNotes] = useState<Record<string, { id: string; text: string; date: string; category: string }[]>>({
+    'std-1': [
+      { id: 'v1', text: 'Shows exceptional focus and participation in math class today.', date: '2026-07-09', category: 'Academic' },
+      { id: 'v2', text: 'Helped a classmate clean up the biology workstation after the practical experiment.', date: '2026-07-10', category: 'Behavioral' }
+    ],
+    'std-2': [
+      { id: 'v3', text: 'Struggled a bit with reading comprehension questions. Recommended extra tutoring practice.', date: '2026-07-10', category: 'Academic' }
+    ]
+  });
+  const [noteCategory, setNoteCategory] = useState<'Academic' | 'Behavioral' | 'Progress' | 'Other'>('Academic');
+
+  const startDictation = () => {
+    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      setDictationUnsupported(true);
+      setIsDictating(true);
+      // Simulate dictation transcript delivery as a safe fallback inside iframes
+      setTimeout(() => {
+        setDictationText(prev => prev + (prev ? " " : "") + "The student displayed great academic focus and proactively helped coordinate the group lab activity.");
+        setIsDictating(false);
+      }, 1500);
+      return;
+    }
+    
+    try {
+      const recognition = new SpeechRecognition();
+      recognition.continuous = false;
+      recognition.interimResults = false;
+      recognition.lang = 'en-US';
+      
+      recognition.onstart = () => {
+        setIsDictating(true);
+      };
+      
+      recognition.onerror = (event: any) => {
+        console.error('Speech recognition error', event.error);
+        setIsDictating(false);
+      };
+      
+      recognition.onend = () => {
+        setIsDictating(false);
+      };
+      
+      recognition.onresult = (event: any) => {
+        const transcript = event.results[0][0].transcript;
+        setDictationText(prev => prev + (prev ? " " : "") + transcript);
+      };
+      
+      recognition.start();
+    } catch (err) {
+      console.error(err);
+      setIsDictating(false);
+    }
+  };
+
+  const handleSaveVoiceNote = (studentId: string) => {
+    if (!dictationText.trim()) return;
+    const newNote = {
+      id: `vn-${Date.now()}`,
+      text: dictationText.trim(),
+      date: new Date().toISOString().split('T')[0],
+      category: noteCategory
+    };
+    setVoiceNotes(prev => ({
+      ...prev,
+      [studentId]: [newNote, ...(prev[studentId] || [])]
+    }));
+    setDictationText('');
+  };
+
+  const handleDeleteVoiceNote = (studentId: string, noteId: string) => {
+    setVoiceNotes(prev => ({
+      ...prev,
+      [studentId]: (prev[studentId] || []).filter(n => n.id !== noteId)
+    }));
+  };
+
+  const handleToggleTag = (studentId: string, tag: string) => {
+    const studentToUpdate = localStudents.find(s => s.id === studentId);
+    if (!studentToUpdate) return;
+
+    const currentTags = studentToUpdate.tags || [];
+    const nextTags = currentTags.includes(tag)
+      ? currentTags.filter(t => t !== tag)
+      : [...currentTags, tag];
+
+    const updatedStudent: Student = {
+      ...studentToUpdate,
+      tags: nextTags
+    };
+
+    // Propagate up to parent (which syncs with Firestore)
+    onEditStudent(updatedStudent);
+
+    // Update state locally
+    setLocalStudents(prev => prev.map(s => s.id === studentId ? updatedStudent : s));
+    if (selectedStudent && selectedStudent.id === studentId) {
+      setSelectedStudent(updatedStudent);
+    }
+  };
 
   // Synchronize prop students with local students
   React.useEffect(() => {
@@ -751,7 +858,7 @@ export default function StudentModule({
                 className="h-16 w-16 rounded-2xl object-cover border-2 border-gold-400"
               />
               <div>
-                <h2 className="font-serif text-2xl font-bold text-white flex items-center gap-2">
+                <h2 className="font-serif text-2xl font-bold text-white flex flex-wrap items-center gap-2">
                   {selectedStudent.name}
                   <span className={`text-[10px] uppercase font-bold px-2 py-0.5 rounded-full ${
                     selectedStudent.status === 'Active' ? 'bg-emerald-400/10 text-emerald-400 border border-emerald-400/20' :
@@ -760,6 +867,16 @@ export default function StudentModule({
                   }`}>
                     {selectedStudent.status}
                   </span>
+                  {selectedStudent.tags && selectedStudent.tags.map(tag => (
+                    <span key={tag} className={`text-[9px] uppercase font-bold px-2 py-0.5 rounded-full ${
+                      tag === 'Gifted' ? 'bg-amber-400/10 text-amber-400 border border-amber-400/25' :
+                      tag === 'Needs Improvement' ? 'bg-rose-500/15 text-rose-400 border border-rose-500/25' :
+                      tag === 'English Learner' ? 'bg-sky-400/10 text-sky-400 border border-sky-400/25' :
+                      'bg-indigo-400/10 text-indigo-400 border border-indigo-400/25'
+                    }`}>
+                      {tag}
+                    </span>
+                  ))}
                 </h2>
                 <p className="text-slate-400 text-xs mt-0.5">
                   ID: {selectedStudent.admissionNo} | Grade: {selectedStudent.gradeLevel} - {selectedStudent.section}
@@ -849,6 +966,46 @@ export default function StudentModule({
                   </div>
                 </div>
 
+                {/* Academic Progress Labels Manager (Teachers/Admins) */}
+                <div className="bg-navy-900/40 p-5 rounded-xl border border-navy-600/40 space-y-3 animate-fade-in">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                      <h4 className="text-xs font-semibold text-gold-400 uppercase tracking-wider font-mono">Academic Progress Labels</h4>
+                      <p className="text-[11px] text-slate-400 mt-0.5">Tag this student with key indicators to track special academic programs, interventions, and achievements.</p>
+                    </div>
+                  </div>
+                  
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {(['Gifted', 'Needs Improvement', 'English Learner', 'Special Education', 'Honor Roll', 'Tutoring Req.'] as const).map(tag => {
+                      const isTagged = (selectedStudent.tags || []).includes(tag);
+                      return (
+                        <button
+                          key={tag}
+                          type="button"
+                          onClick={() => handleToggleTag(selectedStudent.id, tag)}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 border ${
+                            isTagged
+                              ? tag === 'Gifted' ? 'bg-amber-400/20 text-amber-300 border-amber-400/40 hover:bg-amber-400/30' :
+                                tag === 'Needs Improvement' ? 'bg-rose-500/20 text-rose-300 border-rose-500/40 hover:bg-rose-500/30' :
+                                tag === 'English Learner' ? 'bg-sky-400/20 text-sky-300 border-sky-400/40 hover:bg-sky-400/30' :
+                                'bg-indigo-400/20 text-indigo-300 border-indigo-400/40 hover:bg-indigo-400/30'
+                              : 'bg-navy-950 text-slate-400 border-navy-600/60 hover:text-white hover:border-slate-400'
+                          }`}
+                        >
+                          <span className={`w-1.5 h-1.5 rounded-full ${
+                            tag === 'Gifted' ? 'bg-amber-400' :
+                            tag === 'Needs Improvement' ? 'bg-rose-400' :
+                            tag === 'English Learner' ? 'bg-sky-400' :
+                            'bg-indigo-400'
+                          }`} />
+                          {tag}
+                          {isTagged && <span className="text-[10px] ml-0.5">✓</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 <div className="space-y-3">
                   <h4 className="text-xs font-semibold text-slate-400 uppercase tracking-wider font-mono px-1">Linked Guardians / Parents</h4>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -872,6 +1029,143 @@ export default function StudentModule({
                     {guardians.filter(g => g.studentIds.includes(selectedStudent.id)).length === 0 && (
                       <p className="text-xs text-slate-500 py-2">No linked guardians found.</p>
                     )}
+                  </div>
+                </div>
+
+                {/* Voice Memos & Dictation Section */}
+                <div className="space-y-4 border-t border-navy-600/40 pt-5 mt-4 animate-fade-in" id="voice-memo-section">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h4 className="text-xs font-semibold text-slate-400 uppercase tracking-wider font-mono px-1">🎙️ Teacher dictation voice memos & behavior notes</h4>
+                      <p className="text-[10px] text-slate-400 mt-0.5">Record behavior dictations or academic notes about {selectedStudent.name}.</p>
+                    </div>
+                  </div>
+
+                  {/* Dictation Box */}
+                  <div className="p-4 bg-navy-950 border border-navy-600 rounded-xl space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-navy-600/40 pb-3">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs text-slate-400 font-mono">Category:</span>
+                        {(['Academic', 'Behavioral', 'Progress', 'Other'] as const).map(cat => (
+                          <button
+                            key={cat}
+                            onClick={() => setNoteCategory(cat)}
+                            className={`px-2.5 py-1 rounded text-[10px] font-bold uppercase transition cursor-pointer ${
+                              noteCategory === cat
+                                ? 'bg-gold-400 text-navy-950'
+                                : 'bg-navy-900 text-slate-400 hover:text-white border border-navy-600/60'
+                            }`}
+                          >
+                            {cat}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={startDictation}
+                          disabled={isDictating}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer border ${
+                            isDictating
+                              ? 'bg-red-500/10 text-red-500 border-red-500/30 animate-pulse'
+                              : 'bg-gold-400 hover:bg-gold-500 text-navy-950 border-transparent'
+                          }`}
+                        >
+                          {isDictating ? (
+                            <>
+                              <MicOff className="h-3.5 w-3.5 animate-spin" />
+                              Dictating...
+                            </>
+                          ) : (
+                            <>
+                              <Mic className="h-3.5 w-3.5" />
+                              Start Voice Dictation
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="relative">
+                      <textarea
+                        value={dictationText}
+                        onChange={(e) => setDictationText(e.target.value)}
+                        placeholder="Click 'Start Voice Dictation' to record with your microphone, or type your dictation note here directly..."
+                        className="w-full h-24 bg-navy-900 border border-navy-600 rounded-xl p-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-gold-400 transition resize-none"
+                      />
+                      {isDictating && (
+                        <div className="absolute top-2 right-2 flex items-center gap-1 bg-red-500 text-white text-[9px] font-bold px-1.5 py-0.5 rounded animate-pulse">
+                          ● Recording Live
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] text-slate-400">
+                        {dictationUnsupported ? (
+                          <span className="text-amber-400 font-mono">⚠️ Sandbox Environment: Simulating dictation transcript text.</span>
+                        ) : (
+                          <span className="font-mono">🎤 Microphone ready for dictation.</span>
+                        )}
+                      </span>
+                      <div className="flex gap-2">
+                        {dictationText && (
+                          <button
+                            onClick={() => setDictationText('')}
+                            className="px-3 py-1.5 bg-navy-900 text-slate-400 hover:text-white rounded-xl text-xs font-semibold cursor-pointer"
+                          >
+                            Clear
+                          </button>
+                        )}
+                        <button
+                          onClick={() => handleSaveVoiceNote(selectedStudent.id)}
+                          disabled={!dictationText.trim()}
+                          className={`px-4 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                            dictationText.trim()
+                              ? 'bg-gold-400 hover:bg-gold-500 text-navy-950'
+                              : 'bg-navy-900 text-slate-500 border border-navy-600/40 cursor-not-allowed'
+                          }`}
+                        >
+                          Save Dictation Note
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* List of Saved Notes */}
+                  <div className="space-y-2">
+                    <h5 className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider font-mono">Saved Behavior & Progress Notes</h5>
+                    <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                      {(voiceNotes[selectedStudent.id] || []).length === 0 ? (
+                        <p className="text-xs text-slate-500 italic py-2">No progress notes or dictations saved yet for this student.</p>
+                      ) : (
+                        (voiceNotes[selectedStudent.id] || []).map(note => (
+                          <div key={note.id} className="p-3 bg-navy-900/60 border border-navy-600/40 rounded-xl flex items-start justify-between gap-3 hover:border-navy-600 transition">
+                            <div className="space-y-1">
+                              <div className="flex items-center gap-2">
+                                <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded uppercase ${
+                                  note.category === 'Academic' ? 'bg-blue-400/10 text-blue-400 border border-blue-400/20' :
+                                  note.category === 'Behavioral' ? 'bg-amber-400/10 text-amber-400 border border-amber-400/20' :
+                                  note.category === 'Progress' ? 'bg-purple-400/10 text-purple-400 border border-purple-400/20' :
+                                  'bg-emerald-400/10 text-emerald-400 border border-emerald-400/20'
+                                }`}>
+                                  {note.category}
+                                </span>
+                                <span className="text-[10px] text-slate-400 font-mono">{note.date}</span>
+                              </div>
+                              <p className="text-xs text-slate-200">{note.text}</p>
+                            </div>
+                            <button
+                              onClick={() => handleDeleteVoiceNote(selectedStudent.id, note.id)}
+                              className="p-1 text-slate-400 hover:text-red-400 transition cursor-pointer"
+                              title="Delete note"
+                            >
+                              <Trash className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        ))
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1662,7 +1956,19 @@ export default function StudentModule({
                             className="h-10 w-10 rounded-xl object-cover border border-navy-600"
                           />
                           <div>
-                            <p className="font-semibold text-white hover:text-gold-400 transition">{student.name}</p>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <p className="font-semibold text-white hover:text-gold-400 transition">{student.name}</p>
+                              {student.tags && student.tags.map(tag => (
+                                <span key={tag} className={`text-[8px] font-mono tracking-wide font-bold px-1.5 py-0.2 rounded ${
+                                  tag === 'Gifted' ? 'bg-amber-400/10 text-amber-300 border border-amber-400/20' :
+                                  tag === 'Needs Improvement' ? 'bg-rose-500/15 text-rose-400 border border-rose-500/20' :
+                                  tag === 'English Learner' ? 'bg-sky-400/10 text-sky-300 border border-sky-400/20' :
+                                  'bg-indigo-400/10 text-indigo-300 border border-indigo-400/20'
+                                }`}>
+                                  {tag}
+                                </span>
+                              ))}
+                            </div>
                             <span className="text-[10px] text-slate-400 font-mono">{student.email}</span>
                           </div>
                         </div>

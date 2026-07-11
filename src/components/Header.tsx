@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Search, Bell, Shield, ChevronDown, Check, VolumeX, Eye, Sparkles } from 'lucide-react';
+import { Search, Bell, Shield, ChevronDown, Check, VolumeX, Eye, Sparkles, Calendar, Edit2, X } from 'lucide-react';
 
 interface HeaderProps {
   userRole: 'Admin' | 'Teacher' | 'Parent' | 'Student';
@@ -7,6 +7,8 @@ interface HeaderProps {
   onSearch: (query: string) => void;
   isSubscribed?: boolean;
   setIsSubscribed?: (sub: boolean) => void;
+  systemDate?: string;
+  onUpdateSystemDate?: (date: string) => void;
 }
 
 export default function Header({ 
@@ -14,11 +16,53 @@ export default function Header({
   setUserRole, 
   onSearch,
   isSubscribed = true,
-  setIsSubscribed
+  setIsSubscribed,
+  systemDate,
+  onUpdateSystemDate
 }: HeaderProps) {
   const [showNotifications, setShowNotifications] = useState(false);
   const [searchVal, setSearchVal] = useState('');
   const [timeStr, setTimeStr] = useState('');
+
+  // System Date Local Fallback & Editing state
+  const getTodayDateString = () => {
+    const d = new Date();
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  };
+
+  const todayDate = getTodayDateString();
+  const [localSystemDate, setLocalSystemDate] = useState(todayDate);
+  const activeSystemDate = systemDate !== undefined ? systemDate : localSystemDate;
+
+  const [isEditingDate, setIsEditingDate] = useState(false);
+  const [tempDate, setTempDate] = useState(activeSystemDate);
+
+  // Sync tempDate when activeSystemDate changes
+  useEffect(() => {
+    setTempDate(activeSystemDate);
+  }, [activeSystemDate]);
+
+  const handleSaveDate = () => {
+    if (onUpdateSystemDate) {
+      onUpdateSystemDate(tempDate);
+    } else {
+      setLocalSystemDate(tempDate);
+    }
+    setIsEditingDate(false);
+  };
+
+  const handleResetToToday = () => {
+    const todayStr = getTodayDateString();
+    if (onUpdateSystemDate) {
+      onUpdateSystemDate(todayStr);
+    } else {
+      setLocalSystemDate(todayStr);
+    }
+    setIsEditingDate(false);
+  };
 
   // Notifications sample alerts
   const [notifications, setNotifications] = useState([
@@ -75,12 +119,74 @@ export default function Header({
 
       {/* Right side items */}
       <div className="flex items-center gap-5">
-        {/* Real-time tabular clock */}
-        <div className="hidden md:flex flex-col text-right">
-          <span className="text-[10px] text-slate-400 font-mono tracking-wider uppercase">System Time (UTC)</span>
-          <span className="text-sm font-semibold font-mono text-gold-400 tracking-wider">
-            {timeStr || "10:05:03"}
-          </span>
+        {/* Real-time System Date & Time */}
+        <div className="hidden md:flex items-center gap-3.5 bg-navy-950/40 px-3 py-1.5 rounded-xl border border-navy-700/50">
+          <div className="flex flex-col text-right">
+            <span className="text-[9px] text-slate-400 font-mono tracking-wider uppercase">System Time</span>
+            <span className="text-xs font-semibold font-mono text-gold-400 tracking-wider">
+              {timeStr || "10:05:03"}
+            </span>
+          </div>
+          
+          <div className="h-6 w-px bg-navy-600/60"></div>
+          
+          <div className="flex flex-col text-left">
+            <span className="text-[9px] text-slate-400 font-mono tracking-wider uppercase">System Date</span>
+            {isEditingDate ? (
+              <div className="flex items-center gap-1.5 mt-0.5">
+                <input
+                  type="date"
+                  value={tempDate}
+                  onChange={(e) => setTempDate(e.target.value)}
+                  className="bg-navy-900 border border-gold-400/60 rounded px-1.5 py-0.5 text-[11px] text-white font-mono focus:outline-none focus:border-gold-400"
+                  id="header-date-input"
+                />
+                <button
+                  type="button"
+                  onClick={handleSaveDate}
+                  className="p-1 bg-gold-400 hover:bg-gold-500 text-navy-950 rounded cursor-pointer transition"
+                  title="Save Date"
+                >
+                  <Check className="h-3 w-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsEditingDate(false)}
+                  className="p-1 bg-navy-800 hover:bg-navy-700 text-slate-300 rounded cursor-pointer transition"
+                  title="Cancel"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2 mt-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTempDate(activeSystemDate);
+                    setIsEditingDate(true);
+                  }}
+                  className="text-xs font-semibold font-mono text-white tracking-wider hover:text-gold-400 transition flex items-center gap-1.5 cursor-pointer"
+                  title="Click to edit date"
+                  id="header-date-btn"
+                >
+                  {activeSystemDate}
+                  <Edit2 className="h-3 w-3 text-slate-400 hover:text-gold-400" />
+                </button>
+                {activeSystemDate !== todayDate && (
+                  <button
+                    type="button"
+                    onClick={handleResetToToday}
+                    className="px-1.5 py-0.5 bg-gold-400/10 hover:bg-gold-400/20 text-gold-400 hover:text-white rounded border border-gold-400/20 text-[9px] font-bold font-mono transition cursor-pointer"
+                    title="Reset to current local date"
+                    id="header-reset-date-btn"
+                  >
+                    Today
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Separator */}

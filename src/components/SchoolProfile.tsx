@@ -140,6 +140,11 @@ export default function SchoolProfile({
     termStructure: profile.termStructure ?? 'Trimester',
     departments: profile.departments ?? DEFAULT_DEPARTMENTS,
     policies: profile.policies ?? DEFAULT_POLICIES,
+    termDates: profile.termDates ?? [
+      { term: 'Term 1', startDate: '2026-09-01', endDate: '2026-12-18' },
+      { term: 'Term 2', startDate: '2027-01-05', endDate: '2027-03-26' },
+      { term: 'Term 3', startDate: '2027-04-12', endDate: '2027-06-25' }
+    ]
   });
 
   useEffect(() => {
@@ -149,6 +154,11 @@ export default function SchoolProfile({
       termStructure: profile.termStructure ?? 'Trimester',
       departments: profile.departments ?? DEFAULT_DEPARTMENTS,
       policies: profile.policies ?? DEFAULT_POLICIES,
+      termDates: profile.termDates ?? [
+        { term: 'Term 1', startDate: '2026-09-01', endDate: '2026-12-18' },
+        { term: 'Term 2', startDate: '2027-01-05', endDate: '2027-03-26' },
+        { term: 'Term 3', startDate: '2027-04-12', endDate: '2027-06-25' }
+      ]
     });
   }, [profile]);
 
@@ -232,6 +242,29 @@ export default function SchoolProfile({
     const updated = { ...formState, termStructure: term };
     await saveToCloud(updated);
     triggerSaveAlert(`Updated academic term style to: ${term}`);
+  };
+
+  // Term Dates config handlers
+  const handleTermDateChange = async (index: number, field: 'startDate' | 'endDate', val: string) => {
+    const updatedTermDates = [...(formState.termDates || [])];
+    if (updatedTermDates[index]) {
+      updatedTermDates[index] = {
+        ...updatedTermDates[index],
+        [field]: val
+      };
+      const updated = { ...formState, termDates: updatedTermDates };
+      await saveToCloud(updated);
+      triggerSaveAlert(`Updated ${updatedTermDates[index].term} ${field === 'startDate' ? 'Start' : 'End'} Date!`);
+    }
+  };
+
+  const handleSetTermDateToToday = async (index: number, field: 'startDate' | 'endDate') => {
+    const today = new Date();
+    const year = today.getFullYear();
+    const month = String(today.getMonth() + 1).padStart(2, '0');
+    const day = String(today.getDate()).padStart(2, '0');
+    const todayStr = `${year}-${month}-${day}`;
+    await handleTermDateChange(index, field, todayStr);
   };
 
   // Departments & Subjects actions
@@ -807,6 +840,74 @@ export default function SchoolProfile({
                       </div>
                     );
                   })}
+                </div>
+              </div>
+
+              {/* Term Dates Configuration Section */}
+              <div className="border-t border-navy-600/40 pt-5 space-y-4">
+                <div className="flex items-center justify-between">
+                  <label className="block text-slate-400 uppercase font-mono tracking-wider text-[9px] font-bold">Term Start & End Dates</label>
+                  <span className="text-[10px] text-slate-500 italic">Auto-saved to cloud database</span>
+                </div>
+                
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  {(formState.termDates || []).map((termDate, idx) => (
+                    <div key={termDate.term || idx} className="p-4 bg-navy-950/60 rounded-xl border border-navy-600/40 space-y-3.5">
+                      <div className="flex items-center justify-between border-b border-navy-800 pb-1.5">
+                        <span className="font-bold text-white text-xs flex items-center gap-1.5">
+                          <span className="h-2 w-2 rounded-full bg-gold-400"></span>
+                          {termDate.term}
+                        </span>
+                        <span className="text-[9px] font-mono text-slate-400 uppercase px-1.5 py-0.5 bg-navy-900 border border-navy-800 rounded">
+                          Active
+                        </span>
+                      </div>
+
+                      <div className="space-y-3">
+                        {/* Start Date */}
+                        <div className="space-y-1">
+                          <label className="block text-[10px] text-slate-400 font-medium">Start Date</label>
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="date"
+                              value={termDate.startDate}
+                              onChange={(e) => handleTermDateChange(idx, 'startDate', e.target.value)}
+                              className="w-full bg-navy-900 border border-navy-600 rounded-lg p-2 text-xs text-white font-mono focus:outline-none focus:border-gold-400/60"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleSetTermDateToToday(idx, 'startDate')}
+                              className="p-2 bg-navy-900 border border-navy-600 hover:border-gold-400/40 text-gold-400 hover:text-white rounded-lg transition-colors cursor-pointer flex items-center justify-center shrink-0"
+                              title="Set to today's date"
+                            >
+                              <Calendar className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* End Date */}
+                        <div className="space-y-1">
+                          <label className="block text-[10px] text-slate-400 font-medium">End Date</label>
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="date"
+                              value={termDate.endDate}
+                              onChange={(e) => handleTermDateChange(idx, 'endDate', e.target.value)}
+                              className="w-full bg-navy-900 border border-navy-600 rounded-lg p-2 text-xs text-white font-mono focus:outline-none focus:border-gold-400/60"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleSetTermDateToToday(idx, 'endDate')}
+                              className="p-2 bg-navy-900 border border-navy-600 hover:border-gold-400/40 text-gold-400 hover:text-white rounded-lg transition-colors cursor-pointer flex items-center justify-center shrink-0"
+                              title="Set to today's date"
+                            >
+                              <Calendar className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
 

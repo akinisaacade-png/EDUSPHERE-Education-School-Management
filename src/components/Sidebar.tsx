@@ -87,6 +87,7 @@ export default function Sidebar({ currentModule, setCurrentModule, userRole }: S
       items: [
         { id: 'calendar', label: 'Calendar & Events', icon: CalendarDays, roles: ['Admin', 'Teacher', 'Student', 'Parent'] },
         { id: 'reports', label: 'Reports & Analytics', icon: FileSpreadsheet, roles: ['Admin'] },
+        { id: 'subscription', label: 'Subscription & Billing', icon: Sparkles, roles: ['Admin', 'Teacher', 'Student', 'Parent'] },
         { id: 'settings', label: 'Maintenance / Settings', icon: Settings, roles: ['Admin'] }
       ]
     }

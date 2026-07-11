@@ -3,6 +3,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+export interface TermDate {
+  term: string;
+  startDate: string;
+  endDate: string;
+}
+
 export interface School {
   id: string;
   name: string;
@@ -14,11 +20,7 @@ export interface School {
     minScore: number;
     gpa: number;
   }[];
-  termDates: {
-    term: string;
-    startDate: string;
-    endDate: string;
-  }[];
+  termDates: TermDate[];
 }
 
 export interface SchoolDepartment {
@@ -51,6 +53,7 @@ export interface SchoolProfile {
   termStructure?: 'Trimester' | 'Semester' | 'Yearly';
   departments?: SchoolDepartment[];
   policies?: SchoolPolicy[];
+  termDates?: TermDate[];
 }
 
 export interface Announcement {
@@ -116,6 +119,7 @@ export interface Student {
     description: string;
     awardedAt: string;
   }[];
+  tags?: string[];
 }
 
 export interface Guardian {

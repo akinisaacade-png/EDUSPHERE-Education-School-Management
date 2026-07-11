@@ -12,6 +12,7 @@ import FinanceModule from './components/FinanceModule';
 import CommunicationModule from './components/CommunicationModule';
 import SystemModule from './components/SystemModule';
 import SchoolProfile from './components/SchoolProfile';
+import SubscriptionModule from './components/SubscriptionModule';
 import GeminiChatbot from './components/GeminiChatbot';
 import { 
   seedFirestoreIfEmpty, 
@@ -36,7 +37,30 @@ export default function App() {
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>(initialAuditLogs);
   const [customSections, setCustomSections] = useState<CustomSection[]>([]);
   const [timetableSlots, setTimetableSlots] = useState<any[]>([]);
-  const [isSubscribed, setIsSubscribed] = useState<boolean>(true);
+  const [isSubscribed, setIsSubscribed] = useState<boolean>(() => {
+    const savedLocal = localStorage.getItem('edu_local_user');
+    if (savedLocal) {
+      try {
+        const parsed = JSON.parse(savedLocal);
+        return parsed.subscribed !== undefined ? parsed.subscribed : false;
+      } catch (e) {
+        return false;
+      }
+    }
+    return false;
+  });
+
+  const [trialDaysRemaining, setTrialDaysRemaining] = useState<number>(7);
+  const [isTrialExpired, setIsTrialExpired] = useState<boolean>(false);
+
+  // Global System Date configuration state (defaults to today's local date)
+  const [systemDate, setSystemDate] = useState<string>(() => {
+    const today = new Date();
+    const year = today.getFullYear();
+    const month = String(today.getMonth() + 1).padStart(2, '0');
+    const day = String(today.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  });
 
   // Layout perspective routing and user role switcher
   const [currentModule, setCurrentModule] = useState<string>('dashboard');
@@ -44,6 +68,19 @@ export default function App() {
 
   // Search keyword query
   const [globalSearchQuery, setGlobalSearchQuery] = useState('');
+
+  // Calendar Alerts State
+  const [eventAlerts, setEventAlerts] = useState<Record<string, boolean>>({
+    'ev-1': true,
+    'ev-3': false
+  });
+
+  const handleToggleEventAlert = (eventId: string) => {
+    setEventAlerts(prev => ({
+      ...prev,
+      [eventId]: !prev[eventId]
+    }));
+  };
 
   // Auxiliary UI Drawers toggle references
   const [isAddStudentRef, setIsAddStudentRef] = useState(0); // counter to trigger child draw opens
@@ -84,6 +121,30 @@ export default function App() {
       };
     }
     initFirebaseSync();
+  }, []);
+
+  // Sync trial duration with localStorage simulation
+  useEffect(() => {
+    const calculateTrial = () => {
+      let trialStart = localStorage.getItem('edu_trial_start');
+      if (!trialStart) {
+        const defaultStart = new Date();
+        defaultStart.setDate(defaultStart.getDate() - 2); // 5 days remaining
+        trialStart = defaultStart.toISOString();
+        localStorage.setItem('edu_trial_start', trialStart);
+      }
+      const start = new Date(trialStart);
+      const now = new Date();
+      const diffTime = now.getTime() - start.getTime();
+      const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
+      const remaining = Math.max(0, 7 - diffDays);
+      setTrialDaysRemaining(remaining);
+      setIsTrialExpired(remaining <= 0);
+    };
+
+    calculateTrial();
+    const interval = setInterval(calculateTrial, 1500);
+    return () => clearInterval(interval);
   }, []);
 
   // Custom Sections Handlers (persisted in Firestore)
@@ -352,20 +413,81 @@ export default function App() {
           onSearch={(q) => setGlobalSearchQuery(q)}
           isSubscribed={isSubscribed}
           setIsSubscribed={setIsSubscribed}
+          systemDate={systemDate}
+          onUpdateSystemDate={setSystemDate}
         />
 
         {/* Scrollable primary workshop panel content viewport */}
         <main className="flex-1 p-6 space-y-6 max-w-7xl w-full mx-auto" id="main-content">
           
-          {/* Global KPI Metrics strip visible on core dashboards */}
-          {['dashboard', 'reports'].includes(currentModule) && (
-            <MetricCards
-              totalStudents={totalStudents}
-              totalTeachers={totalTeachers}
-              totalFeesCollected={totalFeesCollected}
-              attendanceRate={averageAttendanceRate}
-            />
+          {/* Free Trial Active Warning Banner */}
+          {!isSubscribed && !isTrialExpired && (
+            <div className="bg-amber-500/15 border border-amber-500/35 text-amber-300 text-xs rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-md" id="trial-active-warning-banner">
+              <div className="flex items-center gap-2.5">
+                <div className="p-1.5 bg-amber-500/10 text-amber-400 rounded-lg">
+                  <span>⏳</span>
+                </div>
+                <span>
+                  <strong>Free Trial Mode Active:</strong> You have <strong className="text-white font-mono">{trialDaysRemaining} days</strong> remaining in your complimentary grace window. Subscribe to prevent service interruption.
+                </span>
+              </div>
+              <button
+                onClick={() => setCurrentModule('subscription')}
+                className="text-[10px] font-bold bg-amber-400 text-navy-950 px-3.5 py-1.5 rounded-lg hover:bg-amber-300 transition shrink-0 cursor-pointer text-center font-mono"
+              >
+                UPGRADE TO VIP PREMIUM
+              </button>
+            </div>
           )}
+
+          {/* Trial Expired Blocker overlay vs Actual school Modules */}
+          {!isSubscribed && isTrialExpired && currentModule !== 'subscription' ? (
+            <div className="bg-gradient-to-br from-navy-900 to-navy-950 border border-rose-500/30 rounded-3xl p-8 md:p-12 text-center max-w-2xl mx-auto my-12 shadow-2xl relative overflow-hidden" id="trial-paywall-blocker">
+              <div className="absolute -right-12 -top-12 w-48 h-48 bg-rose-500/5 rounded-full blur-3xl" />
+              <div className="absolute -left-12 -bottom-12 w-48 h-48 bg-gold-400/5 rounded-full blur-3xl" />
+              
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-500/10 text-rose-400 border border-rose-500/20 mb-6">
+                <span className="text-2xl animate-pulse">🔒</span>
+              </div>
+              
+              <h2 className="font-serif text-2xl font-bold text-white tracking-tight">Your 7-Day Free Trial Has Expired</h2>
+              <p className="text-slate-300 text-xs mt-3 max-w-md mx-auto leading-relaxed">
+                Your complimentary trial of the EduSphere Academics Core has completed. Activate a premium license now to instantly restore full access to student records, grades, finance, and AI tools.
+              </p>
+              
+              <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-3">
+                <button
+                  onClick={() => setCurrentModule('subscription')}
+                  className="w-full sm:w-auto py-2.5 px-5 bg-gold-400 hover:bg-gold-500 text-navy-950 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-gold-400/10"
+                >
+                  <span>✨</span> Choose Subscription & Billing Plan
+                </button>
+                
+                <button
+                  onClick={() => {
+                    setIsSubscribed(true);
+                  }}
+                  className="w-full sm:w-auto py-2.5 px-5 bg-navy-850 hover:bg-navy-800 text-slate-300 hover:text-white rounded-xl text-xs font-bold transition border border-navy-700 hover:border-slate-500 flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  Quick Demo Bypass
+                </button>
+              </div>
+              
+              <p className="text-[10px] text-slate-500 mt-6 font-mono">
+                Monthly Plan: $19.99/mo | Yearly Plan: $199.99/yr (Save 17%)
+              </p>
+            </div>
+          ) : (
+            <>
+              {/* Global KPI Metrics strip visible on core dashboards */}
+              {['dashboard', 'reports'].includes(currentModule) && (
+                <MetricCards
+                  totalStudents={totalStudents}
+                  totalTeachers={totalTeachers}
+                  totalFeesCollected={totalFeesCollected}
+                  attendanceRate={averageAttendanceRate}
+                />
+              )}
 
           {/* Module routing condition panels */}
           {currentModule === 'dashboard' && (
@@ -456,6 +578,9 @@ export default function App() {
               timetableSlots={timetableSlots}
               onAddTimetableSlot={handleAddTimetableSlot}
               onDeleteTimetableSlot={handleDeleteTimetableSlot}
+              onAddAnnouncement={handleAddAnnouncement}
+              onSendMessage={handleSendMessage}
+              systemDate={systemDate}
             />
           )}
 
@@ -495,12 +620,27 @@ export default function App() {
                       <span className="text-[10px] block font-bold uppercase">{new Date(event.date).toLocaleDateString([], { month: 'short' })}</span>
                       <span className="text-lg font-bold">{new Date(event.date).getDate()}</span>
                     </div>
-                    <div>
+                    <div className="flex-1 min-w-0">
                       <h4 className="font-serif font-bold text-white text-sm">{event.title}</h4>
                       <p className="text-xs text-slate-400 mt-1">Location: {event.location} | Time: {event.startTime} - {event.endTime}</p>
-                      <span className="inline-block mt-2 text-[9px] font-bold uppercase px-2 py-0.5 rounded-full bg-navy-700 text-slate-300 border border-navy-600">
-                        {event.category} Event
-                      </span>
+                      
+                      <div className="flex flex-wrap items-center gap-2 mt-3 pt-2.5 border-t border-navy-800">
+                        <span className="inline-block text-[9px] font-bold uppercase px-2 py-0.5 rounded-full bg-navy-700 text-slate-300 border border-navy-600">
+                          {event.category} Event
+                        </span>
+                        
+                        {/* 30-min alert toggle switch */}
+                        <label className="flex items-center gap-1.5 cursor-pointer text-[10px] text-slate-400 hover:text-white select-none">
+                          <input
+                            type="checkbox"
+                            checked={!!eventAlerts[event.id]}
+                            onChange={() => handleToggleEventAlert(event.id)}
+                            className="sr-only peer"
+                          />
+                          <div className="relative w-7 h-4 bg-navy-950 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-slate-400 peer-checked:after:bg-navy-950 after:border-slate-300 after:border after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-gold-400"></div>
+                          <span className="font-mono font-medium">{eventAlerts[event.id] ? '🔔 30m Alert On' : '🔕 Alert Off'}</span>
+                        </label>
+                      </div>
                     </div>
                   </div>
                 ))}
@@ -513,6 +653,17 @@ export default function App() {
               auditLogs={auditLogs}
               onRollover={handleSystemRollover}
               onClearLogs={handleClearLogs}
+            />
+          )}
+
+          </>
+          )}
+
+          {currentModule === 'subscription' && (
+            <SubscriptionModule
+              isSubscribed={isSubscribed}
+              setIsSubscribed={setIsSubscribed}
+              userRole={userRole}
             />
           )}
 

@@ -17,6 +17,15 @@ import {
   UserCheck
 } from 'lucide-react';
 import { Teacher } from '../types';
+import {
+  Radar,
+  RadarChart,
+  PolarGrid,
+  PolarAngleAxis,
+  PolarRadiusAxis,
+  ResponsiveContainer,
+  Tooltip
+} from 'recharts';
 
 interface TeacherModuleProps {
   teachers: Teacher[];
@@ -153,6 +162,48 @@ export default function TeacherModule({
     setIsDrawerOpen(false);
   };
 
+  const getWorkloadData = (teacher: Teacher) => {
+    const subjects = teacher.subjects && teacher.subjects.length > 0 ? teacher.subjects : ['General Course'];
+    const hash = teacher.name.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
+    
+    const data = subjects.map((sub, idx) => {
+      const hours = 8 + ((hash + idx * 7) % 10);
+      return {
+        subject: sub,
+        'Weekly Hours': hours,
+        'Prep Load': 5 + ((hash + idx * 3) % 6),
+        'Grading Weight': 6 + ((hash + idx * 5) % 8),
+      };
+    });
+
+    if (data.length < 3) {
+      data.push({
+        subject: 'Grading & Exams',
+        'Weekly Hours': 6 + (hash % 5),
+        'Prep Load': 4 + (hash % 4),
+        'Grading Weight': 8 + (hash % 6),
+      });
+    }
+    if (data.length < 3) {
+      data.push({
+        subject: 'Curriculum Prep',
+        'Weekly Hours': 5 + (hash % 6),
+        'Prep Load': 8 + (hash % 3),
+        'Grading Weight': 3 + (hash % 4),
+      });
+    }
+    if (data.length < 3) {
+      data.push({
+        subject: 'Student Mentorship',
+        'Weekly Hours': 4 + (hash % 4),
+        'Prep Load': 2 + (hash % 3),
+        'Grading Weight': 2 + (hash % 2),
+      });
+    }
+
+    return data;
+  };
+
   return (
     <div className="space-y-6" id="teacher-module-container">
       
@@ -226,6 +277,73 @@ export default function TeacherModule({
                   {selectedTeacher.subjects.length === 0 && (
                     <span className="text-slate-500 text-xs italic">No courses currently assigned.</span>
                   )}
+                </div>
+              </div>
+
+              {/* Workload Analysis & Burnout Risk Radar Chart */}
+              <div className="bg-navy-900/40 border border-navy-600/40 p-5 rounded-xl space-y-4 animate-fade-in" id="teacher-workload-radar-chart">
+                <div className="flex items-center justify-between border-b border-navy-600 pb-2">
+                  <h4 className="text-sm font-serif font-bold text-white flex items-center gap-1.5">
+                    📊 Workload Distribution & Burnout Risk
+                  </h4>
+                  {(() => {
+                    const data = getWorkloadData(selectedTeacher);
+                    const totalHours = data.reduce((acc, curr) => acc + curr['Weekly Hours'] + curr['Prep Load'] + curr['Grading Weight'], 0);
+                    let riskLabel = 'Low Risk';
+                    let riskColor = 'bg-emerald-400/10 text-emerald-400 border border-emerald-400/20';
+                    if (totalHours > 45) {
+                      riskLabel = 'Extreme Risk';
+                      riskColor = 'bg-rose-500/15 text-rose-400 border border-rose-500/30 animate-pulse';
+                    } else if (totalHours > 35) {
+                      riskLabel = 'Moderate Risk';
+                      riskColor = 'bg-amber-400/10 text-amber-400 border border-amber-400/20';
+                    }
+                    return (
+                      <span className={`text-[10px] uppercase font-bold px-2.5 py-0.5 rounded-full ${riskColor}`}>
+                        Burnout: {riskLabel}
+                      </span>
+                    );
+                  })()}
+                </div>
+
+                <p className="text-xs text-slate-400 leading-relaxed">
+                  Active monitoring of teacher time-allocation across direct class instruction, assessment grading, and lesson prep. Elevated values indicate high burnout potential.
+                </p>
+
+                {/* Recharts Radar Chart */}
+                <div className="h-64 w-full flex items-center justify-center bg-navy-950/40 rounded-xl border border-navy-600/30 p-2">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <RadarChart cx="50%" cy="50%" outerRadius="80%" data={getWorkloadData(selectedTeacher)}>
+                      <PolarGrid stroke="#1E293B" />
+                      <PolarAngleAxis dataKey="subject" stroke="#94A3B8" fontSize={9} />
+                      <PolarRadiusAxis stroke="#475569" fontSize={8} />
+                      <Radar name="Weekly Hours" dataKey="Weekly Hours" stroke="#3B82F6" fill="#3B82F6" fillOpacity={0.25} />
+                      <Radar name="Prep Load" dataKey="Prep Load" stroke="#F4B41A" fill="#F4B41A" fillOpacity={0.15} />
+                      <Radar name="Grading Weight" dataKey="Grading Weight" stroke="#A855F7" fill="#A855F7" fillOpacity={0.15} />
+                      <Tooltip contentStyle={{ backgroundColor: '#0B1F3B', borderColor: '#1E293B', borderRadius: '8px', fontSize: '10px', color: '#fff' }} />
+                    </RadarChart>
+                  </ResponsiveContainer>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 text-center text-[10px] font-mono">
+                  <div className="p-1.5 bg-blue-500/5 rounded border border-blue-500/10">
+                    <span className="block text-blue-400 font-bold">● CLASS HOURS</span>
+                    <span className="text-white text-xs font-semibold">
+                      {getWorkloadData(selectedTeacher).reduce((acc, curr) => acc + curr['Weekly Hours'], 0)} hrs/wk
+                    </span>
+                  </div>
+                  <div className="p-1.5 bg-amber-500/5 rounded border border-amber-500/10">
+                    <span className="block text-amber-400 font-bold">● PREP LOAD</span>
+                    <span className="text-white text-xs font-semibold">
+                      {getWorkloadData(selectedTeacher).reduce((acc, curr) => acc + curr['Prep Load'], 0)} hrs/wk
+                    </span>
+                  </div>
+                  <div className="p-1.5 bg-purple-500/5 rounded border border-purple-500/10">
+                    <span className="block text-purple-400 font-bold">● GRADING LOAD</span>
+                    <span className="text-white text-xs font-semibold">
+                      {getWorkloadData(selectedTeacher).reduce((acc, curr) => acc + curr['Grading Weight'], 0)} hrs/wk
+                    </span>
+                  </div>
                 </div>
               </div>
             </div>

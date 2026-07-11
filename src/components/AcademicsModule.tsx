@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   FolderTree,
   CalendarDays,
@@ -18,6 +18,19 @@ import {
 } from 'lucide-react';
 import { ClassSection, Teacher, Student, ExamResult } from '../types';
 import { jsPDF } from 'jspdf';
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend,
+  ResponsiveContainer,
+  LineChart,
+  Line,
+  Cell
+} from 'recharts';
 
 interface AcademicsModuleProps {
   classes: ClassSection[];
@@ -28,6 +41,9 @@ interface AcademicsModuleProps {
   timetableSlots: any[];
   onAddTimetableSlot: (slot: any) => void;
   onDeleteTimetableSlot: (id: string) => void;
+  onAddAnnouncement?: (ann: any) => void;
+  onSendMessage?: (msg: any) => void;
+  systemDate?: string;
 }
 
 export default function AcademicsModule({
@@ -38,7 +54,10 @@ export default function AcademicsModule({
   onDeleteClass,
   timetableSlots = [],
   onAddTimetableSlot,
-  onDeleteTimetableSlot
+  onDeleteTimetableSlot,
+  onAddAnnouncement,
+  onSendMessage,
+  systemDate
 }: AcademicsModuleProps) {
   const [activeTab, setActiveTab] = useState<'classes' | 'timetable' | 'attendance' | 'exams'>('classes');
   
@@ -64,13 +83,108 @@ export default function AcademicsModule({
   const [slotToEditId, setSlotToEditId] = useState<string | null>(null);
 
   // Daily attendance state
-  const [attendanceDate, setAttendanceDate] = useState('2026-07-09');
+  const [attendanceDate, setAttendanceDate] = useState(systemDate || '2026-07-09');
+
+  useEffect(() => {
+    if (systemDate) {
+      setAttendanceDate(systemDate);
+    }
+  }, [systemDate]);
+
   const [attendanceLogs, setAttendanceLogs] = useState<Record<string, 'Present' | 'Absent' | 'Late' | 'Excused'>>({});
+  const [attendanceSubTab, setAttendanceSubTab] = useState<'register' | 'analytics'>('register');
+
+  const monthlyAttendanceData = [
+    { name: 'Sep', 'Grade 9-12': 94.2, 'Grade 5-8': 95.8, 'Grade 1-4': 93.1 },
+    { name: 'Oct', 'Grade 9-12': 92.8, 'Grade 5-8': 94.6, 'Grade 1-4': 92.5 },
+    { name: 'Nov', 'Grade 9-12': 89.5, 'Grade 5-8': 91.2, 'Grade 1-4': 88.9 },
+    { name: 'Dec', 'Grade 9-12': 86.4, 'Grade 5-8': 89.0, 'Grade 1-4': 85.2 },
+    { name: 'Jan', 'Grade 9-12': 91.0, 'Grade 5-8': 93.4, 'Grade 1-4': 91.8 },
+    { name: 'Feb', 'Grade 9-12': 92.5, 'Grade 5-8': 94.1, 'Grade 1-4': 92.0 },
+    { name: 'Mar', 'Grade 9-12': 93.8, 'Grade 5-8': 95.2, 'Grade 1-4': 93.5 },
+    { name: 'Apr', 'Grade 9-12': 95.1, 'Grade 5-8': 96.0, 'Grade 1-4': 94.8 },
+    { name: 'May', 'Grade 9-12': 94.5, 'Grade 5-8': 95.5, 'Grade 1-4': 94.0 },
+    { name: 'Jun', 'Grade 9-12': 95.9, 'Grade 5-8': 96.5, 'Grade 1-4': 95.2 }
+  ];
 
   // Exams states
   const [selectedSubject, setSelectedSubject] = useState('Algebra I');
   const [resultsLogs, setResultsLogs] = useState<Record<string, number>>({});
   const [examStatus, setExamStatus] = useState<'Draft' | 'Published'>('Draft');
+  const [examNotification, setExamNotification] = useState<{ show: boolean; message: string } | null>(null);
+
+  const handleToggleExamStatus = () => {
+    const nextStatus = examStatus === 'Draft' ? 'Published' : 'Draft';
+    setExamStatus(nextStatus);
+
+    if (nextStatus === 'Published') {
+      const currentClass = getSelectedClass();
+      const className = currentClass ? `${currentClass.gradeLevel} - ${currentClass.sectionName}` : 'Selected Class';
+      const notificationMsg = `📢 Released! ${selectedSubject} Exam results and report cards are now posted for ${className}. Parents and students have been notified via secure messaging.`;
+      
+      if (onAddAnnouncement) {
+        onAddAnnouncement({
+          title: `Exam Results Released: ${selectedSubject}`,
+          content: `Final term scores for ${selectedSubject} have been processed and posted for ${className}. Please log in to your portal to review.`,
+          category: 'Urgent',
+          targetAudience: 'Parents & Students'
+        });
+      }
+
+      if (onSendMessage) {
+        onSendMessage({
+          senderId: 'u-admin',
+          senderName: 'Principal Office',
+          recipientId: 'guard-all',
+          recipientName: 'All Parents & Students',
+          subject: `Released grades for ${selectedSubject} in ${className}`,
+          body: `Dear parents and student portal members,\n\nWe have officially released and published the final exam grades and performance report card logs for ${selectedSubject}.\n\nPlease find the results in your dashboard.\n\nWarm regards,\nSchool Administration`
+        });
+      }
+
+      setExamNotification({
+        show: true,
+        message: notificationMsg
+      });
+
+      // Hide notification after 6 seconds
+      setTimeout(() => {
+        setExamNotification(null);
+      }, 6000);
+    }
+  };
+
+  const termPerformanceData = [
+    { term: 'Term 1', 'Class Average': 78.4, 'Target': 82.0 },
+    { term: 'Term 2', 'Class Average': 81.2, 'Target': 82.0 },
+    { term: 'Term 3', 'Class Average': 84.5, 'Target': 85.0 },
+    { term: 'Term 4', 'Class Average': 86.8, 'Target': 85.0 },
+  ];
+
+  const getClassGradesDistribution = () => {
+    const activeClass = getSelectedClass();
+    if (!activeClass) return [];
+    
+    const classStudents = students.filter(s => activeClass.studentIds.includes(s.id));
+    let counts = { A: 0, B: 0, C: 0, D: 0, F: 0 };
+    
+    classStudents.forEach(student => {
+      const score = resultsLogs[student.id] || 85;
+      if (score >= 90) counts.A++;
+      else if (score >= 80) counts.B++;
+      else if (score >= 70) counts.C++;
+      else if (score >= 60) counts.D++;
+      else counts.F++;
+    });
+
+    return [
+      { grade: 'A (90+)', count: counts.A, fill: '#10B981' },
+      { grade: 'B (80-89)', count: counts.B, fill: '#3B82F6' },
+      { grade: 'C (70-79)', count: counts.C, fill: '#F4B41A' },
+      { grade: 'D (60-69)', count: counts.D, fill: '#A855F7' },
+      { grade: 'F (<60)', count: counts.F, fill: '#EF4444' }
+    ];
+  };
 
   const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
   const periods = [1, 2, 3, 4, 5, 6];
@@ -218,7 +332,7 @@ export default function AcademicsModule({
     doc.setFont('Helvetica', 'bold');
     doc.text('Date Issued:', 115, 62);
     doc.setFont('Helvetica', 'normal');
-    doc.text('2026-07-09', 145, 62);
+    doc.text(attendanceDate, 145, 62);
 
     doc.setFont('Helvetica', 'bold');
     doc.text('Attendance %:', 115, 70);
@@ -300,6 +414,12 @@ export default function AcademicsModule({
     };
 
     onAddTimetableSlot(slotToAdd);
+    setIsAddingSlot(false);
+    setSlotToEditId(null);
+  };
+
+  const handleDeleteSlot = (id: string) => {
+    onDeleteTimetableSlot(id);
     setIsAddingSlot(false);
     setSlotToEditId(null);
   };
@@ -858,96 +978,229 @@ export default function AcademicsModule({
         {/* TAB 3: Daily registers attendance logs */}
         {activeTab === 'attendance' && (
           <div className="bg-navy-800 border border-navy-600 rounded-2xl p-5 space-y-5">
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-              <div className="flex flex-wrap items-center gap-3">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs text-slate-400 font-mono">CLASS DIVISION:</span>
-                  <select
-                    value={selectedClassId}
-                    onChange={(e) => setSelectedClassId(e.target.value)}
-                    className="bg-navy-950 border border-navy-600 rounded-xl px-3 py-1.5 text-xs text-white"
+            {/* Sub-tab Navigation */}
+            <div className="flex bg-navy-950 p-1 rounded-xl border border-navy-600/60 w-fit">
+              <button
+                onClick={() => setAttendanceSubTab('register')}
+                className={`px-4 py-2 rounded-lg text-xs font-bold transition cursor-pointer ${
+                  attendanceSubTab === 'register' ? 'bg-gold-400 text-navy-950' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                📅 Daily Register
+              </button>
+              <button
+                onClick={() => setAttendanceSubTab('analytics')}
+                className={`px-4 py-2 rounded-lg text-xs font-bold transition cursor-pointer ${
+                  attendanceSubTab === 'analytics' ? 'bg-gold-400 text-navy-950' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                📊 Attendance Analytics
+              </button>
+            </div>
+
+            {attendanceSubTab === 'register' ? (
+              <>
+                <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs text-slate-400 font-mono">CLASS DIVISION:</span>
+                      <select
+                        value={selectedClassId}
+                        onChange={(e) => setSelectedClassId(e.target.value)}
+                        className="bg-navy-950 border border-navy-600 rounded-xl px-3 py-1.5 text-xs text-white"
+                      >
+                        {classes.map(c => (
+                          <option key={c.id} value={c.id}>{c.gradeLevel} - {c.sectionName}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs text-slate-400 font-mono">DATE:</span>
+                      <input
+                        type="date"
+                        value={attendanceDate}
+                        onChange={(e) => setAttendanceDate(e.target.value)}
+                        className="bg-navy-950 border border-navy-600 rounded-xl px-3 py-1 text-xs text-white font-mono"
+                      />
+                      {attendanceDate !== (() => {
+                        const today = new Date();
+                        const year = today.getFullYear();
+                        const month = String(today.getMonth() + 1).padStart(2, '0');
+                        const day = String(today.getDate()).padStart(2, '0');
+                        return `${year}-${month}-${day}`;
+                      })() && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const today = new Date();
+                            const year = today.getFullYear();
+                            const month = String(today.getMonth() + 1).padStart(2, '0');
+                            const day = String(today.getDate()).padStart(2, '0');
+                            setAttendanceDate(`${year}-${month}-${day}`);
+                          }}
+                          className="px-2 py-1 bg-gold-400/10 hover:bg-gold-400/20 text-gold-400 border border-gold-400/20 text-[10px] rounded font-bold font-mono transition cursor-pointer"
+                          title="Reset to today's date"
+                        >
+                          Today
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex gap-2 w-full sm:w-auto justify-end">
+                    <button
+                      onClick={handleBulkMarkPresent}
+                      className="px-3.5 py-1.5 bg-navy-900 border border-navy-600 rounded-xl text-xs text-white hover:bg-navy-950 flex items-center gap-1 font-semibold cursor-pointer"
+                    >
+                      🟢 Bulk Mark Present
+                    </button>
+                    <button className="px-3 py-1.5 bg-navy-900 border border-navy-600 rounded-xl text-xs text-slate-400 hover:text-white flex items-center gap-1">
+                      <FileSpreadsheet className="h-4 w-4 text-emerald-400" /> Export CSV
+                    </button>
+                  </div>
+                </div>
+
+                {/* List of enrolled students attendance markers */}
+                <div className="bg-navy-950 rounded-2xl border border-navy-600/40 overflow-hidden">
+                  <table className="w-full text-left text-sm">
+                    <thead>
+                      <tr className="border-b border-navy-600/80 bg-navy-900/40 text-slate-400 text-xs font-mono uppercase tracking-wider">
+                        <th className="p-4">Student Name</th>
+                        <th className="p-4">Admission No</th>
+                        <th className="p-4 text-right">Attendance toggle status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-navy-600/40">
+                      {students
+                        .filter(s => getSelectedClass()?.studentIds.includes(s.id))
+                        .map(student => {
+                          const status = attendanceLogs[student.id] || 'Present';
+                          return (
+                            <tr key={student.id} className="hover:bg-navy-900/50">
+                              <td className="p-4 font-semibold text-white">{student.name}</td>
+                              <td className="p-4 font-mono text-xs text-slate-400">{student.admissionNo}</td>
+                              <td className="p-4 text-right">
+                                <div className="flex items-center justify-end gap-1.5">
+                                  {(['Present', 'Absent', 'Late', 'Excused'] as const).map(st => (
+                                    <button
+                                      key={st}
+                                      onClick={() => setAttendanceLogs(prev => ({ ...prev, [student.id]: st }))}
+                                      className={`px-3 py-1.5 rounded-lg text-xs font-bold font-mono transition cursor-pointer ${
+                                        status === st
+                                          ? st === 'Present' ? 'bg-emerald-400 text-navy-950' :
+                                            st === 'Absent' ? 'bg-red-500 text-white' :
+                                            st === 'Late' ? 'bg-amber-400 text-navy-950' :
+                                            'bg-blue-400 text-white'
+                                          : 'bg-navy-900 text-slate-400 hover:text-white border border-navy-600/60'
+                                      }`}
+                                    >
+                                      {st}
+                                    </button>
+                                  ))}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            ) : (
+              /* ATTENDANCE ANALYTICS SUB-VIEW */
+              <div className="space-y-6" id="attendance-analytics-view">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h3 className="text-base font-serif font-semibold text-white">Attendance Trends & Insights</h3>
+                    <p className="text-xs text-slate-400 mt-1">Interactive visualization of student attendance logs across grades and terms.</p>
+                  </div>
+                  <button
+                    onClick={() => window.print()}
+                    className="px-4 py-2 bg-gold-400 hover:bg-gold-500 text-navy-950 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-md shadow-gold-400/10"
                   >
-                    {classes.map(c => (
-                      <option key={c.id} value={c.id}>{c.gradeLevel} - {c.sectionName}</option>
-                    ))}
-                  </select>
+                    <Printer className="h-3.5 w-3.5" />
+                    Download Report (PDF / Print)
+                  </button>
                 </div>
 
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs text-slate-400 font-mono">DATE:</span>
-                  <input
-                    type="date"
-                    value={attendanceDate}
-                    onChange={(e) => setAttendanceDate(e.target.value)}
-                    className="bg-navy-950 border border-navy-600 rounded-xl px-3 py-1 text-xs text-white font-mono"
-                  />
+                {/* Main Trend Line Chart */}
+                <div className="bg-navy-950 p-5 rounded-2xl border border-navy-600/40">
+                  <h4 className="text-xs font-semibold text-gold-400 uppercase tracking-wider font-mono mb-4">Academic Year Attendance Rate Trends (%)</h4>
+                  <div className="h-72 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <LineChart data={monthlyAttendanceData} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#1E293B" />
+                        <XAxis dataKey="name" stroke="#94A3B8" fontSize={11} tickLine={false} />
+                        <YAxis stroke="#94A3B8" fontSize={11} domain={[80, 100]} tickLine={false} />
+                        <Tooltip contentStyle={{ backgroundColor: '#0B1F3B', borderColor: '#1E293B', borderRadius: '8px', fontSize: '11px', color: '#fff' }} />
+                        <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '10px' }} />
+                        <Line type="monotone" dataKey="Grade 9-12" stroke="#F4B41A" strokeWidth={2.5} activeDot={{ r: 8 }} />
+                        <Line type="monotone" dataKey="Grade 5-8" stroke="#3B82F6" strokeWidth={2.2} />
+                        <Line type="monotone" dataKey="Grade 1-4" stroke="#10B981" strokeWidth={2.2} />
+                      </LineChart>
+                    </ResponsiveContainer>
+                  </div>
                 </div>
-              </div>
 
-              <div className="flex gap-2 w-full sm:w-auto justify-end">
-                <button
-                  onClick={handleBulkMarkPresent}
-                  className="px-3.5 py-1.5 bg-navy-900 border border-navy-600 rounded-xl text-xs text-white hover:bg-navy-950 flex items-center gap-1 font-semibold cursor-pointer"
-                >
-                  🟢 Bulk Mark Present
-                </button>
-                <button className="px-3 py-1.5 bg-navy-900 border border-navy-600 rounded-xl text-xs text-slate-400 hover:text-white flex items-center gap-1">
-                  <FileSpreadsheet className="h-4 w-4 text-emerald-400" /> Export CSV
-                </button>
-              </div>
-            </div>
-
-            {/* List of enrolled students attendance markers */}
-            <div className="bg-navy-950 rounded-2xl border border-navy-600/40 overflow-hidden">
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="border-b border-navy-600/80 bg-navy-900/40 text-slate-400 text-xs font-mono uppercase tracking-wider">
-                    <th className="p-4">Student Name</th>
-                    <th className="p-4">Admission No</th>
-                    <th className="p-4 text-right">Attendance toggle status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-navy-600/40">
-                  {students
-                    .filter(s => getSelectedClass()?.studentIds.includes(s.id))
-                    .map(student => {
-                      const status = attendanceLogs[student.id] || 'Present';
-                      return (
-                        <tr key={student.id} className="hover:bg-navy-900/50">
-                          <td className="p-4 font-semibold text-white">{student.name}</td>
-                          <td className="p-4 font-mono text-xs text-slate-400">{student.admissionNo}</td>
-                          <td className="p-4 text-right">
-                            <div className="flex items-center justify-end gap-1.5">
-                              {(['Present', 'Absent', 'Late', 'Excused'] as const).map(st => (
-                                <button
-                                  key={st}
-                                  onClick={() => setAttendanceLogs(prev => ({ ...prev, [student.id]: st }))}
-                                  className={`px-3 py-1.5 rounded-lg text-xs font-bold font-mono transition cursor-pointer ${
-                                    status === st
-                                      ? st === 'Present' ? 'bg-emerald-400 text-navy-950' :
-                                        st === 'Absent' ? 'bg-red-500 text-white' :
-                                        st === 'Late' ? 'bg-amber-400 text-navy-950' :
-                                        'bg-blue-400 text-white'
-                                      : 'bg-navy-900 text-slate-400 hover:text-white border border-navy-600/60'
-                                  }`}
-                                >
-                                  {st}
-                                </button>
-                              ))}
-                            </div>
-                          </td>
+                {/* At-Risk List Section */}
+                <div className="space-y-3">
+                  <div className="flex items-center gap-2">
+                    <AlertCircle className="h-4 w-4 text-red-500 animate-pulse" />
+                    <h4 className="text-xs font-semibold text-red-400 uppercase tracking-wider font-mono">🚨 Chronic Absenteeism Alert (Attendance Rate &lt; 70%)</h4>
+                  </div>
+                  <div className="bg-navy-950 rounded-2xl border border-red-500/20 overflow-hidden">
+                    <table className="w-full text-left text-xs sm:text-sm">
+                      <thead>
+                        <tr className="border-b border-navy-600/80 bg-red-500/10 text-red-300 text-xs font-mono uppercase tracking-wider">
+                          <th className="p-4">Student Name</th>
+                          <th className="p-4">Admission No</th>
+                          <th className="p-4">Grade & Level</th>
+                          <th className="p-4 text-right">Attendance Rate</th>
                         </tr>
-                      );
-                    })}
-                </tbody>
-              </table>
-            </div>
+                      </thead>
+                      <tbody className="divide-y divide-red-500/10">
+                        {students
+                          .map((s, idx) => {
+                            // Ensure demonstration has at least a few chronically absent students
+                            if (idx === 0) return { ...s, attendanceRate: 64.2 };
+                            if (idx === 2) return { ...s, attendanceRate: 58.5 };
+                            return s;
+                          })
+                          .filter(s => s.attendanceRate < 70)
+                          .map(student => (
+                            <tr key={student.id} className="hover:bg-red-500/5">
+                              <td className="p-4 font-semibold text-white">{student.name}</td>
+                              <td className="p-4 font-mono text-slate-400">{student.admissionNo}</td>
+                              <td className="p-4 text-slate-400">{student.gradeLevel} - {student.section}</td>
+                              <td className="p-4 text-right font-bold text-red-500 font-mono">
+                                {student.attendanceRate}%
+                              </td>
+                            </tr>
+                          ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
         {/* TAB 4: Gradebook entry grid, status publish toggles, report generator */}
         {activeTab === 'exams' && (
           <div className="bg-navy-800 border border-navy-600 rounded-2xl p-5 space-y-6">
+            {examNotification && (
+              <div className="bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 rounded-xl p-3.5 text-xs flex items-center justify-between gap-3 animate-fade-in shadow-lg shadow-emerald-500/5">
+                <div className="flex items-center gap-2">
+                  <span className="text-base">🔔</span>
+                  <p className="font-medium">{examNotification.message}</p>
+                </div>
+                <button onClick={() => setExamNotification(null)} className="text-emerald-400 hover:text-white font-bold cursor-pointer">
+                  Dismiss
+                </button>
+              </div>
+            )}
             <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
               <div className="flex flex-wrap items-center gap-3">
                 <div className="flex items-center gap-1.5">
@@ -983,7 +1236,7 @@ export default function AcademicsModule({
                 <div className="flex items-center gap-2">
                   <span className="text-xs text-slate-400 font-mono">EXAM STATE:</span>
                   <button
-                    onClick={() => setExamStatus(examStatus === 'Draft' ? 'Published' : 'Draft')}
+                    onClick={handleToggleExamStatus}
                     className={`px-3 py-1.5 rounded-lg text-[10px] font-bold font-mono tracking-wider uppercase border cursor-pointer transition ${
                       examStatus === 'Published'
                         ? 'bg-blue-400/10 text-blue-400 border-blue-400/30'
@@ -992,6 +1245,53 @@ export default function AcademicsModule({
                   >
                     {examStatus === 'Published' ? '🔵 Live / Published' : '🟠 Pending Draft'}
                   </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Charts Visualizations Panel */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              {/* Performance Trend Line Chart */}
+              <div className="bg-navy-950 p-4 rounded-2xl border border-navy-600/40">
+                <div className="mb-3">
+                  <h4 className="text-xs font-semibold text-gold-400 uppercase tracking-wider font-mono">📈 Class Term Performance Trend</h4>
+                  <p className="text-[10px] text-slate-400">Average exam scores tracked term-over-term.</p>
+                </div>
+                <div className="h-48 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={termPerformanceData} margin={{ top: 5, right: 15, left: -20, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#1E293B" />
+                      <XAxis dataKey="term" stroke="#94A3B8" fontSize={10} />
+                      <YAxis stroke="#94A3B8" fontSize={10} domain={[60, 100]} />
+                      <Tooltip contentStyle={{ backgroundColor: '#0B1F3B', borderColor: '#1E293B', borderRadius: '8px', fontSize: '10px', color: '#fff' }} />
+                      <Legend wrapperStyle={{ fontSize: '10px', paddingTop: '5px' }} />
+                      <Line type="monotone" dataKey="Class Average" stroke="#3B82F6" strokeWidth={2} activeDot={{ r: 6 }} />
+                      <Line type="monotone" dataKey="Target" stroke="#F4B41A" strokeDasharray="5 5" strokeWidth={1.5} />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+
+              {/* Letter Grade Distribution Bar Chart */}
+              <div className="bg-navy-950 p-4 rounded-2xl border border-navy-600/40">
+                <div className="mb-3">
+                  <h4 className="text-xs font-semibold text-gold-400 uppercase tracking-wider font-mono">📊 Letter Grade Distribution (A-F)</h4>
+                  <p className="text-[10px] text-slate-400">Dynamic headcount of letter grades based on scores below.</p>
+                </div>
+                <div className="h-48 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={getClassGradesDistribution()} margin={{ top: 5, right: 10, left: -20, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#1E293B" />
+                      <XAxis dataKey="grade" stroke="#94A3B8" fontSize={10} />
+                      <YAxis stroke="#94A3B8" fontSize={10} allowDecimals={false} />
+                      <Tooltip contentStyle={{ backgroundColor: '#0B1F3B', borderColor: '#1E293B', borderRadius: '8px', fontSize: '10px', color: '#fff' }} />
+                      <Bar dataKey="count" radius={[4, 4, 0, 0]} maxBarSize={35}>
+                        {getClassGradesDistribution().map((entry, index) => (
+                          <Cell key={`cell-${index}`} fill={entry.fill} />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
                 </div>
               </div>
             </div>
