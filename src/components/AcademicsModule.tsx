@@ -44,6 +44,7 @@ interface AcademicsModuleProps {
   onAddAnnouncement?: (ann: any) => void;
   onSendMessage?: (msg: any) => void;
   systemDate?: string;
+  onAddStudentToClass?: (studentName: string, admissionNo: string, classId: string, initialStatus: 'Present' | 'Absent' | 'Late' | 'Excused') => Promise<string>;
 }
 
 export default function AcademicsModule({
@@ -57,7 +58,8 @@ export default function AcademicsModule({
   onDeleteTimetableSlot,
   onAddAnnouncement,
   onSendMessage,
-  systemDate
+  systemDate,
+  onAddStudentToClass
 }: AcademicsModuleProps) {
   const [activeTab, setActiveTab] = useState<'classes' | 'timetable' | 'attendance' | 'exams'>('classes');
   
@@ -93,6 +95,72 @@ export default function AcademicsModule({
 
   const [attendanceLogs, setAttendanceLogs] = useState<Record<string, 'Present' | 'Absent' | 'Late' | 'Excused'>>({});
   const [attendanceSubTab, setAttendanceSubTab] = useState<'register' | 'analytics'>('register');
+
+  // Add student in Daily Register states
+  const [isAddingStudent, setIsAddingStudent] = useState(false);
+  const [newStudentName, setNewStudentName] = useState('');
+  const [newStudentAdmissionNo, setNewStudentAdmissionNo] = useState('');
+  const [newStudentStatus, setNewStudentStatus] = useState<'Present' | 'Absent' | 'Late' | 'Excused'>('Present');
+  const [attendanceError, setAttendanceError] = useState<string | null>(null);
+  const [attendanceSuccessMsg, setAttendanceSuccessMsg] = useState<string | null>(null);
+  const [isSubmittingStudent, setIsSubmittingStudent] = useState(false);
+
+  const handleAddStudentToRegister = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newStudentName.trim()) {
+      setAttendanceError('Please enter a student name.');
+      return;
+    }
+    
+    setAttendanceError(null);
+    setAttendanceSuccessMsg(null);
+    setIsSubmittingStudent(true);
+
+    const activeClass = getSelectedClass();
+    if (!activeClass) {
+      setAttendanceError('Please select a valid class first.');
+      setIsSubmittingStudent(false);
+      return;
+    }
+
+    try {
+      const generatedAdmNo = newStudentAdmissionNo.trim() || `ADM${Math.floor(100000 + Math.random() * 900000)}`;
+      
+      if (onAddStudentToClass) {
+        const newId = await onAddStudentToClass(
+          newStudentName.trim(),
+          generatedAdmNo,
+          activeClass.id,
+          newStudentStatus
+        );
+        if (newId) {
+          setAttendanceLogs(prev => ({
+            ...prev,
+            [newId]: newStudentStatus
+          }));
+        }
+      }
+
+      setAttendanceSuccessMsg(`Successfully added student "${newStudentName}" with Admission No: "${generatedAdmNo}" with status "${newStudentStatus}".`);
+      
+      // Reset form
+      setNewStudentName('');
+      setNewStudentAdmissionNo('');
+      setNewStudentStatus('Present');
+      setIsAddingStudent(false);
+
+      // Auto dismiss success after 6 seconds
+      setTimeout(() => {
+        setAttendanceSuccessMsg(null);
+      }, 6000);
+
+    } catch (err: any) {
+      console.error(err);
+      setAttendanceError('Failed to add student to register. Please try again.');
+    } finally {
+      setIsSubmittingStudent(false);
+    }
+  };
 
   const monthlyAttendanceData = [
     { name: 'Sep', 'Grade 9-12': 94.2, 'Grade 5-8': 95.8, 'Grade 1-4': 93.1 },
@@ -1050,6 +1118,20 @@ export default function AcademicsModule({
 
                   <div className="flex gap-2 w-full sm:w-auto justify-end">
                     <button
+                      onClick={() => setIsAddingStudent(!isAddingStudent)}
+                      className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-md ${
+                        isAddingStudent ? 'bg-red-500 text-white shadow-red-500/10' : 'bg-gold-400 hover:bg-gold-500 text-navy-950 shadow-gold-400/10'
+                      }`}
+                    >
+                      {isAddingStudent ? (
+                        <>✕ Close Panel</>
+                      ) : (
+                        <>
+                          <Plus className="h-3.5 w-3.5" /> Add Student
+                        </>
+                      )}
+                    </button>
+                    <button
                       onClick={handleBulkMarkPresent}
                       className="px-3.5 py-1.5 bg-navy-900 border border-navy-600 rounded-xl text-xs text-white hover:bg-navy-950 flex items-center gap-1 font-semibold cursor-pointer"
                     >
@@ -1060,6 +1142,127 @@ export default function AcademicsModule({
                     </button>
                   </div>
                 </div>
+
+                {/* Success/Error Alerts */}
+                {attendanceSuccessMsg && (
+                  <div className="bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 rounded-xl p-3.5 text-xs flex items-center justify-between gap-3 animate-fade-in shadow-lg shadow-emerald-500/5">
+                    <div className="flex items-center gap-2">
+                      <span className="text-base">✅</span>
+                      <p className="font-medium">{attendanceSuccessMsg}</p>
+                    </div>
+                    <button onClick={() => setAttendanceSuccessMsg(null)} className="text-emerald-400 hover:text-white font-bold cursor-pointer">
+                      Dismiss
+                    </button>
+                  </div>
+                )}
+                {attendanceError && (
+                  <div className="bg-red-500/15 border border-red-500/30 text-red-300 rounded-xl p-3.5 text-xs flex items-center justify-between gap-3 animate-fade-in shadow-lg shadow-red-500/5">
+                    <div className="flex items-center gap-2">
+                      <span className="text-base">⚠️</span>
+                      <p className="font-medium">{attendanceError}</p>
+                    </div>
+                    <button onClick={() => setAttendanceError(null)} className="text-red-400 hover:text-white font-bold cursor-pointer">
+                      Dismiss
+                    </button>
+                  </div>
+                )}
+
+                {/* Add Student Input Form Panel */}
+                {isAddingStudent && (
+                  <form onSubmit={handleAddStudentToRegister} className="bg-navy-900/80 border border-gold-400/20 rounded-2xl p-5 space-y-4 animate-fade-in shadow-lg">
+                    <div className="flex items-center justify-between border-b border-navy-800 pb-2">
+                      <div>
+                        <h4 className="text-sm font-bold text-white flex items-center gap-1.5">
+                          <Plus className="h-4 w-4 text-gold-400" /> Add Student to Attendance Register
+                        </h4>
+                        <p className="text-[11px] text-slate-400">Add a new student to this class section and record their attendance status immediately.</p>
+                      </div>
+                      <span className="text-[10px] font-mono text-gold-400 bg-gold-400/10 px-2 py-0.5 rounded border border-gold-400/25">
+                        {getSelectedClass()?.gradeLevel} - {getSelectedClass()?.sectionName}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                      {/* Student Name */}
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-semibold text-slate-300">Student Name <span className="text-red-400">*</span></label>
+                        <input
+                          type="text"
+                          required
+                          value={newStudentName}
+                          onChange={(e) => setNewStudentName(e.target.value)}
+                          placeholder="e.g. Harry Potter"
+                          className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-gold-400"
+                        />
+                      </div>
+
+                      {/* Admission Number */}
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-semibold text-slate-300">Admission No</label>
+                        <input
+                          type="text"
+                          value={newStudentAdmissionNo}
+                          onChange={(e) => setNewStudentAdmissionNo(e.target.value)}
+                          placeholder="e.g. ADM882103 (or auto-generate)"
+                          className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-gold-400"
+                        />
+                      </div>
+
+                      {/* Attendance Status */}
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-semibold text-slate-300">Initial Attendance Status</label>
+                        <div className="grid grid-cols-4 gap-1">
+                          {(['Present', 'Absent', 'Late', 'Excused'] as const).map(st => (
+                            <button
+                              key={st}
+                              type="button"
+                              onClick={() => setNewStudentStatus(st)}
+                              className={`py-2 rounded-lg text-[10px] font-bold font-mono transition cursor-pointer text-center ${
+                                newStudentStatus === st
+                                  ? st === 'Present' ? 'bg-emerald-400 text-navy-950' :
+                                    st === 'Absent' ? 'bg-red-500 text-white' :
+                                    st === 'Late' ? 'bg-amber-400 text-navy-950' :
+                                    'bg-blue-400 text-white'
+                                  : 'bg-navy-950 text-slate-400 hover:text-white border border-navy-600/60'
+                              }`}
+                            >
+                              {st}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex justify-end gap-2.5 pt-2 border-t border-navy-800">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsAddingStudent(false);
+                          setAttendanceError(null);
+                        }}
+                        className="px-4 py-2 rounded-xl text-xs font-bold text-slate-400 hover:text-white bg-navy-950 border border-navy-700/60 transition cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={isSubmittingStudent}
+                        className="px-4 py-2 bg-gold-400 hover:bg-gold-500 disabled:bg-gold-400/40 disabled:text-navy-950/60 text-navy-950 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer font-sans"
+                      >
+                        {isSubmittingStudent ? (
+                          <>
+                            <span className="inline-block animate-spin rounded-full h-3 w-3 border-2 border-navy-950 border-t-transparent"></span>
+                            Saving...
+                          </>
+                        ) : (
+                          <>
+                            <Check className="h-3.5 w-3.5" /> Save Student
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </form>
+                )}
 
                 {/* List of enrolled students attendance markers */}
                 <div className="bg-navy-950 rounded-2xl border border-navy-600/40 overflow-hidden">

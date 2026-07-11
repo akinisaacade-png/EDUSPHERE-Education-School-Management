@@ -294,6 +294,60 @@ export default function App() {
     await addAuditLog('DELETE', 'Class Division', id);
   };
 
+  const handleAddStudentToClass = async (studentName: string, admissionNo: string, classId: string, initialStatus: 'Present' | 'Absent' | 'Late' | 'Excused'): Promise<string> => {
+    const nextId = `stud-${Date.now()}`;
+    const targetClass = classes.find(c => c.id === classId);
+    const studentWithMeta: Student = {
+      id: nextId,
+      userId: `user-${Date.now()}`,
+      name: studentName,
+      email: `${studentName.toLowerCase().replace(/\s+/g, '')}@mail.com`,
+      phone: '+1 (555) 010-0000',
+      admissionNo: admissionNo || `ADM${Math.floor(100000 + Math.random() * 900000)}`,
+      gradeLevel: targetClass?.gradeLevel || 'Grade 12',
+      section: targetClass?.sectionName || 'A',
+      dob: '2010-01-01',
+      enrollDate: new Date().toISOString().split('T')[0],
+      status: 'Active',
+      photoUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=150&auto=format&fit=crop',
+      guardianIds: [`guard-${nextId}`],
+      documents: [],
+      attendanceRate: initialStatus === 'Present' ? 100.0 : initialStatus === 'Absent' ? 0.0 : 95.0,
+      feeStatus: 'Paid',
+      points: 100,
+      badges: []
+    };
+
+    // 1. Create student document in Firestore
+    await addOrUpdateDocument('students', nextId, studentWithMeta);
+
+    // 2. Create matching guardian (mock)
+    const newGuardian: Guardian = {
+      id: `guard-${nextId}`,
+      userId: `user-guard-${Date.now()}`,
+      name: `Parent of ${studentName}`,
+      email: `parent-${nextId}@mail.com`,
+      phone: '+1 (555) 010-0001',
+      relationship: 'Parent',
+      contactInfo: 'Primary Residence Address',
+      studentIds: [nextId],
+      emergencyContact: true
+    };
+    await addOrUpdateDocument('guardians', `guard-${nextId}`, newGuardian);
+
+    // 3. Update ClassSection document's studentIds
+    if (targetClass) {
+      const updatedClass = {
+        ...targetClass,
+        studentIds: [...targetClass.studentIds, nextId]
+      };
+      await addOrUpdateDocument('classes', classId, updatedClass);
+    }
+
+    await addAuditLog('CREATE', `Student register registration for ${studentName}`, nextId);
+    return nextId;
+  };
+
   const handleAddTimetableSlot = async (newSlot: any) => {
     const nextId = newSlot.id || `slot-${Date.now()}`;
     const slotWithId = { ...newSlot, id: nextId };
@@ -581,6 +635,7 @@ export default function App() {
               onAddAnnouncement={handleAddAnnouncement}
               onSendMessage={handleSendMessage}
               systemDate={systemDate}
+              onAddStudentToClass={handleAddStudentToClass}
             />
           )}
 
