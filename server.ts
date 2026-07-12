@@ -11,6 +11,77 @@ dotenv.config();
 const app = express();
 const PORT = 3000;
 
+// API Route: Stripe Webhook (MUST be declared BEFORE global body-parsers to retain raw body for verification)
+app.post('/api/webhooks', express.raw({ type: 'application/json' }), async (req, res) => {
+  const sig = req.headers['stripe-signature'];
+  const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
+
+  if (!webhookSecret) {
+    console.warn("⚠️ STRIPE_WEBHOOK_SECRET is not configured. Webhook signature verification will be skipped for preview testing.");
+  }
+
+  let event;
+
+  try {
+    const stripe = getStripe();
+    if (webhookSecret && sig) {
+      // Verify that the request actually came from Stripe and hasn't been tampered with
+      event = stripe.webhooks.constructEvent(req.body, sig as string, webhookSecret);
+    } else {
+      // Fallback for development/simulated preview testing when webhookSecret is missing
+      const rawBody = req.body.toString('utf8');
+      event = JSON.parse(rawBody);
+      console.log(`⚠️ Unverified webhook event parsed: ${event.type}`);
+    }
+  } catch (err: any) {
+    console.error(`❌ Webhook Signature Verification Failed: ${err.message}`);
+    res.status(400).send(`Webhook Error: ${err.message}`);
+    return;
+  }
+
+  // Handle successful checkout payments asynchronously
+  if (event.type === 'checkout.session.completed') {
+    const session = event.data.object as any;
+
+    // Extract the contextual data we tucked away earlier
+    const userId = session.metadata?.userId || session.client_reference_id;
+    const planType = session.metadata?.planType || 'monthly';
+    const stripeSubscriptionId = session.subscription;
+    const customerEmail = session.customer_details?.email;
+
+    console.log(`✅ Payment verified for user ${userId} (${customerEmail}) on plan: ${planType}`);
+
+    if (userId && userId !== 'anonymous' && userId !== 'guest_user') {
+      try {
+        const { initializeApp } = await import("firebase/app");
+        const { getFirestore, doc, updateDoc } = await import("firebase/firestore");
+        const firebaseConfig = await import("./firebase-applet-config.json");
+        
+        const firebaseApp = initializeApp(firebaseConfig.default);
+        const db = getFirestore(firebaseApp, firebaseConfig.default.firestoreDatabaseId);
+        
+        const userRef = doc(db, 'users', userId);
+        await updateDoc(userRef, {
+          isSubscribed: true,
+          subscriptionPlan: planType,
+          stripeSubscriptionId: stripeSubscriptionId || null,
+          subscribedAt: new Date().toISOString()
+        });
+        console.log(`🔥 Updated subscription in Firestore for user ${userId}`);
+      } catch (dbErr) {
+        console.error(`Database upgrade failed for user ${userId}:`, dbErr);
+        res.status(500).send('Database updating error');
+        return;
+      }
+    } else {
+      console.log("ℹ️ Webhook received for anonymous/guest user - skipping Firestore update.");
+    }
+  }
+
+  // Acknowledge receipt of the webhook event to Stripe
+  res.status(200).json({ received: true });
+});
+
 app.use(express.json({ limit: '10mb' }));
 
 // API Route: Send Secure Email to Outside Mail
