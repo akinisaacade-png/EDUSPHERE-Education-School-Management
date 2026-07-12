@@ -236,7 +236,29 @@ export default function StudentModule({
 
   // Bulk CSV & Export States/Functions
   const [showImportModal, setShowImportModal] = useState(false);
-  const [csvPreviewList, setCsvPreviewList] = useState<any[]>([]);
+  // csvPreviewList will hold elements like: { student: any, errors: { field: string; message: string }[] }
+  const [csvPreviewList, setCsvPreviewList] = useState<{ student: any; errors: { field: string; message: string }[] }[]>([]);
+
+  // Robust line-by-line CSV parser handling double quotes & embedded commas
+  const parseCSVLine = (line: string): string[] => {
+    const result: string[] = [];
+    let current = '';
+    let inQuotes = false;
+    
+    for (let i = 0; i < line.length; i++) {
+      const char = line[i];
+      if (char === '"') {
+        inQuotes = !inQuotes;
+      } else if (char === ',' && !inQuotes) {
+        result.push(current.trim());
+        current = '';
+      } else {
+        current += char;
+      }
+    }
+    result.push(current.trim());
+    return result;
+  };
 
   const handleCSVImport = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -247,36 +269,188 @@ export default function StudentModule({
       const text = e.target?.result as string;
       if (!text) return;
       
-      const lines = text.split('\n');
-      const importedList: any[] = [];
+      const lines = text.split(/\r?\n/);
+      if (lines.length === 0) return;
       
-      // Assumes columns: Name, Email, Phone, Grade, Section, DOB, Status
-      for (let i = 1; i < lines.length; i++) {
+      // Find first non-empty line as header
+      let headerIndex = -1;
+      for (let i = 0; i < lines.length; i++) {
+        if (lines[i].trim()) {
+          headerIndex = i;
+          break;
+        }
+      }
+      if (headerIndex === -1) return;
+      
+      const rawHeaders = parseCSVLine(lines[headerIndex]);
+      const headers = rawHeaders.map(h => h.toLowerCase().replace(/["']/g, '').trim());
+      
+      const importedRows: { student: any; errors: { field: string; message: string }[] }[] = [];
+      
+      for (let i = headerIndex + 1; i < lines.length; i++) {
         const line = lines[i].trim();
         if (!line) continue;
         
-        const cols = line.split(',');
-        if (cols.length >= 4) {
-          importedList.push({
-            name: cols[0]?.replace(/"/g, '') || 'Imported Student',
-            email: cols[1]?.replace(/"/g, '') || 'imported@edusphere.edu',
-            phone: cols[2]?.replace(/"/g, '') || '555-0100',
-            gradeLevel: cols[3]?.replace(/"/g, '') || 'Grade 10',
-            section: cols[4]?.replace(/"/g, '') || 'A',
-            dob: cols[5]?.replace(/"/g, '') || '2010-01-01',
-            status: cols[6]?.replace(/"/g, '') || 'Active',
-            admissionNo: `ADM${Math.floor(100000 + Math.random() * 900000)}`,
-            enrollDate: new Date().toISOString().split('T')[0]
-          });
+        const cols = parseCSVLine(line);
+        if (cols.length === 0 || (cols.length === 1 && !cols[0])) continue;
+        
+        // Map headers to fields
+        const rowObj: any = {};
+        cols.forEach((val, idx) => {
+          const cleanVal = val.replace(/^["']|["']$/g, '').trim();
+          const headerName = headers[idx] || `col_${idx}`;
+          rowObj[headerName] = cleanVal;
+        });
+
+        // Resolve mapped fields with case insensitivity
+        const keys = Object.keys(rowObj);
+        const getVal = (possibleKeys: string[], defaultVal = '') => {
+          const foundKey = keys.find(k => possibleKeys.includes(k.toLowerCase().replace(/[\s_-]/g, '')));
+          return foundKey ? rowObj[foundKey] : defaultVal;
+        };
+
+        const name = getVal(['name', 'fullname', 'studentname', 'nameoncard', 'studentfullname']);
+        const email = getVal(['email', 'emailaddress', 'mail', 'studentemail']);
+        const phone = getVal(['phone', 'phonenumber', 'telephone', 'mobile', 'cellphone']);
+        let gradeLevel = getVal(['grade', 'gradelevel', 'classlevel', 'year']);
+        let section = getVal(['section', 'division', 'class', 'group', 'room']);
+        const dob = getVal(['dob', 'birthdate', 'dateofbirth', 'birth']);
+        const status = getVal(['status', 'enrollmentstatus', 'state']);
+
+        // Format sanitizations
+        if (gradeLevel && !gradeLevel.toLowerCase().startsWith('grade')) {
+          if (/^\d+$/.test(gradeLevel)) {
+            gradeLevel = `Grade ${gradeLevel}`;
+          }
         }
+
+        const studentData = {
+          name: name || '',
+          email: email || '',
+          phone: phone || '',
+          gradeLevel: gradeLevel || 'Grade 10',
+          section: (section || 'A').toUpperCase(),
+          dob: dob || '',
+          status: status || 'Active',
+          admissionNo: `ADM${Math.floor(100000 + Math.random() * 900000)}`,
+          enrollDate: new Date().toISOString().split('T')[0]
+        };
+
+        // Run thorough validation checks
+        const errors: { field: string; message: string }[] = [];
+        
+        // Name Validation
+        if (!studentData.name.trim()) {
+          errors.push({ field: 'name', message: 'Name is required' });
+        } else if (studentData.name.trim().length < 2) {
+          errors.push({ field: 'name', message: 'Name must be at least 2 characters' });
+        } else if (/[0-9]/.test(studentData.name)) {
+          errors.push({ field: 'name', message: 'Name cannot contain numeric digits' });
+        }
+
+        // Email Validation
+        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+        if (!studentData.email.trim()) {
+          errors.push({ field: 'email', message: 'Email address is required' });
+        } else if (!emailRegex.test(studentData.email.trim())) {
+          errors.push({ field: 'email', message: 'Invalid email address format' });
+        } else {
+          const isDuplicate = localStudents.some(
+            exist => exist.email.toLowerCase() === studentData.email.trim().toLowerCase()
+          );
+          if (isDuplicate) {
+            errors.push({ field: 'email', message: 'Email matches an existing student record' });
+          }
+        }
+
+        // Phone Validation
+        if (studentData.phone.trim() && studentData.phone.replace(/\D/g, '').length < 5) {
+          errors.push({ field: 'phone', message: 'Phone number must have at least 5 digits' });
+        }
+
+        // Grade Level Validation
+        const validGrades = [
+          'Pre-K', 'Kindergarten', 'Grade 1', 'Grade 2', 'Grade 3', 
+          'Grade 4', 'Grade 5', 'Grade 6', 'Grade 7', 'Grade 8', 
+          'Grade 9', 'Grade 10', 'Grade 11', 'Grade 12'
+        ];
+        if (!studentData.gradeLevel.trim()) {
+          errors.push({ field: 'gradeLevel', message: 'Grade Level is required' });
+        } else if (!validGrades.includes(studentData.gradeLevel)) {
+          errors.push({ field: 'gradeLevel', message: 'Invalid Grade (e.g., use "Grade 1" to "Grade 12")' });
+        }
+
+        // Section Validation
+        if (!studentData.section.trim()) {
+          errors.push({ field: 'section', message: 'Section is required' });
+        } else if (studentData.section.length > 3) {
+          errors.push({ field: 'section', message: 'Section/Class cannot exceed 3 characters' });
+        }
+
+        // Date of Birth Validation
+        if (!studentData.dob.trim()) {
+          errors.push({ field: 'dob', message: 'Date of birth is required' });
+        } else {
+          const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
+          if (!dateRegex.test(studentData.dob)) {
+            errors.push({ field: 'dob', message: 'Date of birth must use YYYY-MM-DD format' });
+          } else {
+            const parsedDate = Date.parse(studentData.dob);
+            if (isNaN(parsedDate)) {
+              errors.push({ field: 'dob', message: 'Invalid calendar date' });
+            } else {
+              const dateObj = new Date(studentData.dob);
+              const today = new Date();
+              if (dateObj >= today) {
+                errors.push({ field: 'dob', message: 'Date of birth must be in the past' });
+              } else {
+                const age = today.getFullYear() - dateObj.getFullYear();
+                if (age < 3 || age > 25) {
+                  errors.push({ field: 'dob', message: `Age (${age}) lies outside school boundaries (3-25)` });
+                }
+              }
+            }
+          }
+        }
+
+        // Status Validation
+        const validStatuses = ['Active', 'Inactive', 'Graduated', 'Suspended'];
+        if (studentData.status && !validStatuses.includes(studentData.status)) {
+          errors.push({ field: 'status', message: 'Status must be Active, Inactive, Graduated, or Suspended' });
+        }
+
+        importedRows.push({
+          student: studentData,
+          errors
+        });
       }
-      
-      if (importedList.length > 0) {
-        setCsvPreviewList(importedList);
+
+      if (importedRows.length > 0) {
+        setCsvPreviewList(importedRows);
         setShowImportModal(true);
+      } else {
+        alert("No valid student records found in the provided file. Please verify formatting.");
       }
     };
     reader.readAsText(file);
+    event.target.value = '';
+  };
+
+  const downloadCSVTemplate = () => {
+    const headers = 'Name,Email,Phone,Grade Level,Section,DOB,Status';
+    const sampleRows = [
+      'Jean Grey,jgrey@student.edu,555-0101,Grade 12,A,2009-01-01,Active',
+      'Scott Summers,ssummers@student.edu,555-0102,Grade 12,B,2008-11-20,Active',
+      'Ororo Munroe,omunroe@student.edu,555-0103,Grade 11,C,2009-05-15,Active'
+    ].join('\n');
+    const csvContent = "data:text/csv;charset=utf-8," + [headers, sampleRows].join('\n');
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement("a");
+    link.setAttribute("href", encodedUri);
+    link.setAttribute("download", "edusphere_bulk_students_template.csv");
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
   };
 
   const exportToExcel = () => {
@@ -2137,12 +2311,17 @@ export default function StudentModule({
       {/* CSV Import Preview Modal */}
       {showImportModal && (
         <div className="fixed inset-0 bg-navy-950/80 backdrop-blur-sm flex items-center justify-center z-50 no-print">
-          <div className="bg-navy-900 border border-navy-600 rounded-2xl max-w-2xl w-full p-6 space-y-4 shadow-2xl">
-            <div className="flex justify-between items-center border-b border-navy-600/60 pb-2">
-              <h3 className="font-serif text-lg font-bold text-white flex items-center gap-2">
-                <Upload className="h-5 w-5 text-gold-400" />
-                Preview Imported Student Records
-              </h3>
+          <div className="bg-navy-900 border border-navy-600 rounded-2xl max-w-4xl w-full p-6 space-y-4 shadow-2xl relative">
+            <div className="flex justify-between items-center border-b border-navy-600/60 pb-3">
+              <div>
+                <h3 className="font-serif text-lg font-bold text-white flex items-center gap-2">
+                  <Upload className="h-5 w-5 text-gold-400" />
+                  Preview & Validate Student Bulk Import
+                </h3>
+                <p className="text-[11px] text-slate-400 mt-1">
+                  EduSphere bulk parsing and validation engine. Row errors must be cleared or deleted to enable enrollment.
+                </p>
+              </div>
               <button 
                 onClick={() => { setShowImportModal(false); setCsvPreviewList([]); }}
                 className="text-slate-400 hover:text-white"
@@ -2151,63 +2330,151 @@ export default function StudentModule({
               </button>
             </div>
             
-            <p className="text-xs text-slate-300">
-              We parsed <strong>{csvPreviewList.length}</strong> student records from your file. Please verify them below before finishing enrolment.
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-3 bg-navy-950/50 p-3 rounded-xl border border-navy-700/60">
+              <div className="flex gap-4 text-xs font-mono">
+                <div>
+                  <span className="text-slate-400">Total Parsed:</span>{' '}
+                  <strong className="text-white">{csvPreviewList.length}</strong>
+                </div>
+                <div>
+                  <span className="text-slate-400">Valid:</span>{' '}
+                  <strong className="text-emerald-400">
+                    {csvPreviewList.filter(r => r.errors.length === 0).length}
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-slate-400">With Errors:</span>{' '}
+                  <strong className="text-rose-400">
+                    {csvPreviewList.filter(r => r.errors.length > 0).length}
+                  </strong>
+                </div>
+              </div>
 
-            <div className="max-h-60 overflow-y-auto border border-navy-600/40 rounded-xl">
+              <button
+                onClick={downloadCSVTemplate}
+                className="px-3 py-1.5 bg-navy-800 hover:bg-navy-700 text-gold-400 border border-navy-600 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer animate-pulse"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Download CSV Sample Template</span>
+              </button>
+            </div>
+
+            <div className="max-h-80 overflow-y-auto border border-navy-600/40 rounded-xl">
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="bg-navy-950 text-slate-400 font-mono uppercase tracking-wider border-b border-navy-600">
-                    <th className="p-2.5">Name</th>
-                    <th className="p-2.5">Email</th>
-                    <th className="p-2.5">Grade</th>
-                    <th className="p-2.5">Division</th>
+                    <th className="p-3">Status</th>
+                    <th className="p-3">Name</th>
+                    <th className="p-3">Email Address</th>
+                    <th className="p-3">Grade</th>
+                    <th className="p-3">Division</th>
+                    <th className="p-3 text-center">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-navy-600/30 text-white">
-                  {csvPreviewList.map((row, idx) => (
-                    <tr key={idx} className="hover:bg-navy-850/40">
-                      <td className="p-2.5 font-medium">{row.name}</td>
-                      <td className="p-2.5 font-mono text-slate-300">{row.email}</td>
-                      <td className="p-2.5">{row.gradeLevel}</td>
-                      <td className="p-2.5">Section {row.section}</td>
-                    </tr>
-                  ))}
+                  {csvPreviewList.map((row, idx) => {
+                    const hasErrors = row.errors.length > 0;
+                    return (
+                      <tr key={idx} className={`hover:bg-navy-850/40 ${hasErrors ? 'bg-red-950/5' : ''}`}>
+                        <td className="p-3">
+                          {hasErrors ? (
+                            <span className="px-2.5 py-1 rounded-full bg-red-500/15 border border-red-500/30 text-[10px] text-red-400 font-bold font-mono">
+                              INVALID
+                            </span>
+                          ) : (
+                            <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[10px] text-emerald-400 font-bold font-mono">
+                              VALID
+                            </span>
+                          )}
+                        </td>
+                        <td className="p-3">
+                          <div className="font-semibold text-slate-200">{row.student.name || <span className="text-red-400 font-mono italic">Missing name</span>}</div>
+                          {row.errors.filter(e => e.field === 'name').map((e, errIdx) => (
+                            <div key={errIdx} className="text-[10px] text-red-400 mt-0.5">{e.message}</div>
+                          ))}
+                        </td>
+                        <td className="p-3">
+                          <div className="font-mono text-slate-300">{row.student.email || <span className="text-red-400 font-mono italic">Missing email</span>}</div>
+                          {row.errors.filter(e => e.field === 'email').map((e, errIdx) => (
+                            <div key={errIdx} className="text-[10px] text-red-400 mt-0.5">{e.message}</div>
+                          ))}
+                        </td>
+                        <td className="p-3">
+                          <div>{row.student.gradeLevel}</div>
+                          {row.errors.filter(e => e.field === 'gradeLevel').map((e, errIdx) => (
+                            <div key={errIdx} className="text-[10px] text-red-400 mt-0.5">{e.message}</div>
+                          ))}
+                        </td>
+                        <td className="p-3">
+                          <div>Section {row.student.section}</div>
+                          {row.errors.filter(e => e.field === 'section').map((e, errIdx) => (
+                            <div key={errIdx} className="text-[10px] text-red-400 mt-0.5">{e.message}</div>
+                          ))}
+                        </td>
+                        <td className="p-3 text-center">
+                          <button
+                            onClick={() => {
+                              setCsvPreviewList(prev => prev.filter((_, i) => i !== idx));
+                            }}
+                            className="p-1.5 hover:bg-navy-800 text-slate-400 hover:text-red-400 rounded-lg transition cursor-pointer"
+                            title="Remove from import"
+                          >
+                            <Trash className="h-4 w-4" />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
 
-            <div className="flex gap-2 justify-end pt-2 border-t border-navy-600/40">
-              <button
-                onClick={() => {
-                  setShowImportModal(false);
-                  setCsvPreviewList([]);
-                }}
-                className="px-4 py-2 bg-navy-800 hover:bg-navy-700 text-white rounded-xl text-xs font-semibold cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => {
-                  csvPreviewList.forEach(student => {
-                    onAddStudent({
-                      ...student,
-                      guardianName: 'Imported Guardian',
-                      guardianEmail: 'guardian@imported.edu',
-                      guardianPhone: '555-0100',
-                      guardianRelationship: 'Guardian',
-                      feePlan: 'Deferred Payment Plan'
+            <div className="flex flex-wrap gap-2 justify-between items-center pt-3 border-t border-navy-600/40">
+              <div className="text-[11px] text-slate-400 font-mono">
+                {csvPreviewList.filter(r => r.errors.length > 0).length > 0 ? (
+                  <span className="text-rose-400 flex items-center gap-1.5">
+                    ⚠️ Fix or remove rows with errors before enrollment can be completed.
+                  </span>
+                ) : (
+                  <span className="text-emerald-400 flex items-center gap-1.5">
+                    ✨ All student records are valid and ready for official bulk registration!
+                  </span>
+                )}
+              </div>
+
+              <div className="flex gap-2">
+                <button
+                  onClick={() => {
+                    setShowImportModal(false);
+                    setCsvPreviewList([]);
+                  }}
+                  className="px-4 py-2 bg-navy-800 hover:bg-navy-700 text-white rounded-xl text-xs font-semibold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  disabled={csvPreviewList.length === 0 || csvPreviewList.filter(r => r.errors.length > 0).length > 0}
+                  onClick={() => {
+                    csvPreviewList.forEach(({ student }) => {
+                      onAddStudent({
+                        ...student,
+                        guardianName: 'Imported Guardian',
+                        guardianEmail: 'guardian@imported.edu',
+                        guardianPhone: '555-0100',
+                        guardianRelationship: 'Guardian',
+                        feePlan: 'Deferred Payment Plan'
+                      });
                     });
-                  });
-                  setShowImportModal(false);
-                  setCsvPreviewList([]);
-                  alert(`Successfully enrolled ${csvPreviewList.length} imported students!`);
-                }}
-                className="px-5 py-2 bg-gold-400 hover:bg-gold-500 text-navy-950 rounded-xl text-xs font-bold cursor-pointer transition shadow-lg shadow-gold-400/15"
-              >
-                Confirm Bulk Enrolment
-              </button>
+                    setShowImportModal(false);
+                    const count = csvPreviewList.length;
+                    setCsvPreviewList([]);
+                    alert(`Successfully enrolled ${count} imported students in EduSphere!`);
+                  }}
+                  className="px-5 py-2 bg-gold-400 hover:bg-gold-500 text-navy-950 disabled:opacity-40 disabled:cursor-not-allowed rounded-xl text-xs font-bold cursor-pointer transition shadow-lg shadow-gold-400/15"
+                >
+                  Confirm Bulk Enrolment
+                </button>
+              </div>
             </div>
           </div>
         </div>

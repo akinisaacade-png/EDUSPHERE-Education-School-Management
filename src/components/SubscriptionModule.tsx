@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { auth, db } from '../lib/firebase';
+import SubscriptionBilling from './SubscriptionBilling';
 import { 
   createUserWithEmailAndPassword, 
   signInWithEmailAndPassword, 
@@ -515,7 +516,10 @@ export default function SubscriptionModule({
   };
 
   const activeUser = currentUser || localUser;
-  const backendActionUrl = `${(import.meta as any).env.VITE_API_BACKEND_URL || ''}/api/checkout/create-session`;
+  const billingUser = activeUser ? {
+    id: currentUser?.uid || 'local-demo-user',
+    email: activeUser.email || ''
+  } : null;
 
   return (
     <div className="space-y-6" id="subscription-module-container">
@@ -636,118 +640,7 @@ export default function SubscriptionModule({
           </div>
 
           {/* Pricing Options */}
-          <div className="space-y-4">
-            <h3 className="font-serif text-sm font-bold text-white flex items-center gap-1.5">
-              🚀 Subscription Licenses & Billing Actions
-            </h3>
-            
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              
-              {/* Monthly Plan */}
-              <div className={`p-6 rounded-2xl border transition relative flex flex-col justify-between ${
-                isSubscribed && selectedPlan !== 'yearly'
-                  ? 'bg-gradient-to-b from-navy-900 to-navy-950 border-emerald-500/40'
-                  : 'bg-navy-900/40 border-navy-600/40'
-              }`}>
-                {isSubscribed && selectedPlan !== 'yearly' && (
-                  <span className="absolute top-3 right-3 text-[9px] font-mono font-bold bg-emerald-500/20 text-emerald-400 px-2 py-0.5 rounded border border-emerald-500/30">
-                    CURRENTLY ACTIVE
-                  </span>
-                )}
-                <div>
-                  <h4 className="font-serif font-bold text-white text-base">Monthly Plan</h4>
-                  <p className="text-xs text-slate-400 mt-1">Billed month-to-month, cancel anytime.</p>
-                  
-                  <div className="my-5 flex items-baseline gap-1">
-                    <span className="text-3xl font-serif font-bold text-white">$19.99</span>
-                    <span className="text-xs text-slate-400 font-mono">/ mo</span>
-                  </div>
-
-                  <ul className="space-y-2 mb-6">
-                    {['Full Admin Suite Access', 'Teacher Workload Analytics', 'D3 Attendance Graphs', 'Parent-Teacher Portals'].map((feat, i) => (
-                      <li key={i} className="text-xs text-slate-300 flex items-center gap-2">
-                        <Check className="h-3.5 w-3.5 text-gold-400 shrink-0" />
-                        <span>{feat}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                {/* Secure Native Form Submitter */}
-                <form action={backendActionUrl} method="POST" className="w-full">
-                  <input type="hidden" name="planType" value="monthly" />
-                  <input type="hidden" name="userId" value={currentUser?.uid || 'local-demo-user'} />
-                  <input type="hidden" name="userEmail" value={currentUser?.email || localUser?.email || ''} />
-                  <button
-                    type="submit"
-                    className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer ${
-                      isSubscribed && selectedPlan !== 'yearly'
-                        ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30'
-                        : 'bg-gold-400 text-navy-950 hover:bg-gold-500'
-                    }`}
-                  >
-                    <CreditCard className="h-4 w-4" />
-                    {isSubscribed && selectedPlan !== 'yearly' ? 'Renew Monthly Subscription' : 'Pay Monthly ($19.99)'}
-                  </button>
-                </form>
-              </div>
-
-              {/* Yearly Plan */}
-              <div className={`p-6 rounded-2xl border transition relative flex flex-col justify-between ${
-                isSubscribed && selectedPlan === 'yearly'
-                  ? 'bg-gradient-to-b from-navy-900 to-navy-950 border-emerald-500/40'
-                  : 'bg-gradient-to-b from-navy-900 to-navy-950/70 border-gold-400/30 shadow-md shadow-gold-400/5'
-              }`}>
-                {isSubscribed && selectedPlan === 'yearly' ? (
-                  <span className="absolute top-3 right-3 text-[9px] font-mono font-bold bg-emerald-500/20 text-emerald-400 px-2 py-0.5 rounded border border-emerald-500/30">
-                    CURRENTLY ACTIVE
-                  </span>
-                ) : (
-                  <span className="absolute top-3 right-3 text-[9px] font-mono font-bold bg-gold-400/20 text-gold-300 px-2 py-0.5 rounded border border-gold-400/30">
-                    SAVE 17%
-                  </span>
-                )}
-                
-                <div>
-                  <h4 className="font-serif font-bold text-white text-base">Yearly License</h4>
-                  <p className="text-xs text-slate-400 mt-1">Long-term school stability discount.</p>
-                  
-                  <div className="my-5 flex items-baseline gap-1">
-                    <span className="text-3xl font-serif font-bold text-white">$199.99</span>
-                    <span className="text-xs text-slate-400 font-mono">/ yr</span>
-                  </div>
-
-                  <ul className="space-y-2 mb-6">
-                    {['Includes all Monthly features', 'Priority Support response', 'Unlimited Student records', '2 Free months included'].map((feat, i) => (
-                      <li key={i} className="text-xs text-slate-300 flex items-center gap-2">
-                        <Check className="h-3.5 w-3.5 text-gold-400 shrink-0" />
-                        <span>{feat}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                {/* Secure Native Form Submitter */}
-                <form action={backendActionUrl} method="POST" className="w-full">
-                  <input type="hidden" name="planType" value="yearly" />
-                  <input type="hidden" name="userId" value={currentUser?.uid || 'local-demo-user'} />
-                  <input type="hidden" name="userEmail" value={currentUser?.email || localUser?.email || ''} />
-                  <button
-                    type="submit"
-                    className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer ${
-                      isSubscribed && selectedPlan === 'yearly'
-                        ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30'
-                        : 'bg-gold-400 text-navy-950 hover:bg-gold-500 shadow-lg shadow-gold-400/10'
-                    }`}
-                  >
-                    <CreditCard className="h-4 w-4" />
-                    {isSubscribed && selectedPlan === 'yearly' ? 'Renew Yearly Subscription' : 'Pay Yearly ($199.99)'}
-                  </button>
-                </form>
-              </div>
-
-            </div>
-          </div>
+          <SubscriptionBilling user={billingUser} />
 
         </div>
 

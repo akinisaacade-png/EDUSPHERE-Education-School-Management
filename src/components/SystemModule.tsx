@@ -1,5 +1,19 @@
-import React, { useState } from 'react';
-import { Settings, ShieldAlert, Download, RefreshCw, CheckCircle, Database, HelpCircle } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { 
+  Settings, 
+  ShieldAlert, 
+  Download, 
+  RefreshCw, 
+  CheckCircle, 
+  Database, 
+  HelpCircle,
+  Cookie,
+  Trash2,
+  Sparkles,
+  Cpu
+} from 'lucide-react';
+import { signOut } from 'firebase/auth';
+import { auth } from '../lib/firebase';
 import { AuditLog } from '../types';
 
 interface SystemModuleProps {
@@ -16,6 +30,87 @@ export default function SystemModule({
   const [isRolloverWizardOpen, setIsRolloverWizardOpen] = useState(false);
   const [rolloverStep, setRolloverStep] = useState(1);
   const [rolloverLoading, setRolloverLoading] = useState(false);
+
+  // Cache & Cookie Cleaner states
+  const [clearCookies, setClearCookies] = useState(true);
+  const [clearStorage, setClearStorage] = useState(true);
+  const [clearCache, setClearCache] = useState(true);
+  const [signOutUser, setSignOutUser] = useState(true);
+  const [purgeState, setPurgeState] = useState<'idle' | 'purging' | 'success'>('idle');
+  const [storageUsage, setStorageUsage] = useState<{ used: number; total: number } | null>(null);
+
+  useEffect(() => {
+    if (navigator.storage && navigator.storage.estimate) {
+      navigator.storage.estimate().then((estimate) => {
+        setStorageUsage({
+          used: estimate.usage || 0,
+          total: estimate.quota || 0,
+        });
+      }).catch((err) => {
+        console.warn('Could not estimate storage:', err);
+      });
+    }
+  }, []);
+
+  const handlePurgeSystem = async () => {
+    setPurgeState('purging');
+    
+    // Minor delay to show the animation and update user
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+
+    // 1. Clear Cookies
+    if (clearCookies) {
+      try {
+        const cookies = document.cookie.split(";");
+        for (let i = 0; i < cookies.length; i++) {
+          const cookie = cookies[i];
+          const eqPos = cookie.indexOf("=");
+          const name = eqPos > -1 ? cookie.substr(0, eqPos).trim() : cookie.trim();
+          document.cookie = name + "=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/";
+          document.cookie = name + `=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/;domain=${window.location.hostname}`;
+          document.cookie = name + `=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/;domain=.${window.location.hostname.split('.').slice(-2).join('.')}`;
+        }
+      } catch (err) {
+        console.error("Error clearing cookies:", err);
+      }
+    }
+
+    // 2. Clear browser Cache Storage & service worker cache
+    if (clearCache && 'caches' in window) {
+      try {
+        const keys = await caches.keys();
+        await Promise.all(keys.map(key => caches.delete(key)));
+      } catch (err) {
+        console.error("Error clearing CacheStorage:", err);
+      }
+    }
+
+    // 3. Clear LocalStorage and SessionStorage
+    if (clearStorage) {
+      try {
+        localStorage.clear();
+        sessionStorage.clear();
+      } catch (err) {
+        console.error("Error clearing Local/Session Storage:", err);
+      }
+    }
+
+    // 4. Sign out
+    if (signOutUser) {
+      try {
+        await signOut(auth);
+      } catch (err) {
+        console.error("Error signing out user:", err);
+      }
+    }
+
+    setPurgeState('success');
+
+    // Reload the application to start fresh
+    setTimeout(() => {
+      window.location.reload();
+    }, 1500);
+  };
 
   const startRolloverProcess = () => {
     setRolloverLoading(true);
@@ -68,6 +163,99 @@ export default function SystemModule({
               <Download className="h-4 w-4" />
               Download Database Backup File
             </button>
+          </div>
+
+          {/* Cache & Cookie Cleaner card */}
+          <div className="bg-navy-800 border border-navy-600 rounded-2xl p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Cookie className="h-5 w-5 text-teal-400" />
+                <h3 className="font-serif text-lg font-bold text-white">Browser Cache & Cookies Manager</h3>
+              </div>
+              {storageUsage && (
+                <div className="text-right">
+                  <span className="block text-[9px] font-mono font-bold text-slate-400 uppercase">Estimated Local Usage</span>
+                  <span className="text-xs font-mono font-bold text-teal-400">
+                    {(storageUsage.used / (1024 * 1024)).toFixed(2)} MB / {(storageUsage.total / (1024 * 1024 * 1024)).toFixed(1)} GB
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Wipe out cached HTTP/HTTPS session resources, tracking cookies, localized state keypairs, and active browser cache layers to troubleshoot or reinitialize a fresh container execution.
+            </p>
+
+            {purgeState === 'idle' && (
+              <div className="grid grid-cols-2 gap-4 bg-navy-900/60 p-4 rounded-xl border border-navy-600/40">
+                <label className="flex items-center gap-2.5 text-xs text-slate-300 hover:text-white cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={clearCookies}
+                    onChange={(e) => setClearCookies(e.target.checked)}
+                    className="accent-teal-400 h-4 w-4 rounded cursor-pointer"
+                  />
+                  <span>Delete Session Cookies</span>
+                </label>
+                
+                <label className="flex items-center gap-2.5 text-xs text-slate-300 hover:text-white cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={clearCache}
+                    onChange={(e) => setClearCache(e.target.checked)}
+                    className="accent-teal-400 h-4 w-4 rounded cursor-pointer"
+                  />
+                  <span>Wipe CacheStorage</span>
+                </label>
+
+                <label className="flex items-center gap-2.5 text-xs text-slate-300 hover:text-white cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={clearStorage}
+                    onChange={(e) => setClearStorage(e.target.checked)}
+                    className="accent-teal-400 h-4 w-4 rounded cursor-pointer"
+                  />
+                  <span>Reset LocalStorage</span>
+                </label>
+
+                <label className="flex items-center gap-2.5 text-xs text-slate-300 hover:text-white cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={signOutUser}
+                    onChange={(e) => setSignOutUser(e.target.checked)}
+                    className="accent-teal-400 h-4 w-4 rounded cursor-pointer"
+                  />
+                  <span>Sign Out Session</span>
+                </label>
+              </div>
+            )}
+
+            {purgeState === 'purging' && (
+              <div className="p-4 bg-navy-900/60 border border-teal-500/20 rounded-xl flex items-center gap-3 text-xs text-teal-300">
+                <RefreshCw className="h-5 w-5 text-teal-400 animate-spin shrink-0" />
+                <span>Executing system purge checklist: clearing cookies, caches, and storage keys...</span>
+              </div>
+            )}
+
+            {purgeState === 'success' && (
+              <div className="p-4 bg-emerald-950/40 border border-emerald-500/20 rounded-xl flex items-center gap-3 text-xs text-emerald-300">
+                <CheckCircle className="h-5 w-5 text-emerald-400 shrink-0" />
+                <span>Purge complete! Local database, cache, and cookies have been wiped. Reloading app...</span>
+              </div>
+            )}
+
+            {purgeState === 'idle' && (
+              <div className="flex gap-2">
+                <button
+                  onClick={handlePurgeSystem}
+                  disabled={!clearCookies && !clearStorage && !clearCache && !signOutUser}
+                  className="px-4 py-2 bg-teal-500 text-navy-950 hover:bg-teal-400 disabled:opacity-40 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-md shadow-teal-500/10"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  Perform System Purge
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Rollover card */}

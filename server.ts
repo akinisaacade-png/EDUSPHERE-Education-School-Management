@@ -12,7 +12,6 @@ const app = express();
 const PORT = 3000;
 
 app.use(express.json({ limit: '10mb' }));
-app.use(express.urlencoded({ extended: true }));
 
 // API Route: Send Secure Email to Outside Mail
 app.post("/api/send-email", async (req, res) => {
@@ -354,45 +353,125 @@ const PRICE_IDS = {
 
 // API Route: Create Stripe Checkout Session (User Provided Pattern)
 app.post("/api/checkout/create-session", async (req, res) => {
-  // Gracefully handles both JSON fetch and HTML Form post variables
-  const planType = req.body.planType;
-  const userId = req.body.userId || 'guest_user';
-  const userEmail = req.body.userEmail || '';
+  const { planType, userId, userEmail } = req.body;
 
+  // 1. Validate the selected subscription plan
   const priceId = PRICE_IDS[planType as 'monthly' | 'yearly'];
   if (!priceId) {
-    res.status(400).send('Invalid plan type selected.');
+    res.status(400).json({ error: 'Invalid plan type selected.' });
     return;
   }
 
   const secretKey = process.env.STRIPE_SECRET_KEY;
-  const frontendUrl = process.env.FRONTEND_URL || req.headers.origin || `${req.protocol}://${req.get('host')}` || "http://localhost:3000";
-
   // Fallback to simulated checkout if Stripe keys are missing in preview env
   if (!secretKey) {
-    console.warn("STRIPE_SECRET_KEY is not set. Falling back to simulated billing portal redirect.");
-    const redirectUrl = `${frontendUrl}?session_id=demo_session_active&plan=${planType}&payment=success`;
-    res.redirect(303, redirectUrl);
+    console.warn("STRIPE_SECRET_KEY is not set. Falling back to simulated billing portal.");
+    res.json({
+      simulated: true,
+      url: `${req.headers.origin || "http://localhost:3000"}?session_id=demo_session_active&plan=${planType}`
+    });
     return;
   }
 
   try {
+    // 2. Create the Stripe Checkout Session
     const stripe = getStripe();
     const session = await stripe.checkout.sessions.create({
       mode: 'subscription',
       payment_method_types: ['card'],
-      line_items: [{ price: priceId, quantity: 1 }],
-      metadata: { userId: userId, academyName: "EDUSPHERE MANAGEMENT ACADEMY" },
-      customer_email: userEmail || undefined, 
-      success_url: `${frontendUrl}/dashboard?session_id={CHECKOUT_SESSION_ID}&plan=${planType}&payment=success`,
-      cancel_url: `${frontendUrl}/pricing?payment=cancelled`,
+      line_items: [
+        {
+          price: priceId,
+          quantity: 1,
+        },
+      ],
+      // Pass metadata to track the purchase back to Edusphere's database
+      metadata: {
+        userId: userId || 'anonymous',
+        planType: planType || 'monthly',
+        academyName: "EDUSPHERE MANAGEMENT ACADEMY"
+      },
+      customer_email: userEmail || undefined,
+      success_url: `${process.env.FRONTEND_URL || req.headers.origin || "http://localhost:3000"}?session_id={CHECKOUT_SESSION_ID}&plan=${planType}&payment=success`,
+      cancel_url: `${process.env.FRONTEND_URL || req.headers.origin || "http://localhost:3000"}?canceled=true`,
     });
 
-    // Directly redirect the browser window straight to Stripe's secure servers
-    res.redirect(303, session.url);
+    // 3. Return the session URL back to the frontend
+    res.status(200).json({ id: session.id, url: session.url });
   } catch (error: any) {
-    console.error('Stripe Error:', error);
-    res.status(500).send(`Payment Gateway Error: ${error.message}`);
+    console.error('Stripe Session Creation Error:', error);
+    res.status(500).json({ error: 'Failed to initialize payment gateway. Please try again.' });
+  }
+});
+
+// API Route: Create Stripe Subscription Intent for Stripe Elements
+app.post("/api/stripe/create-subscription-intent", async (req, res) => {
+  const { planType, userId, userEmail } = req.body;
+
+  const secretKey = process.env.STRIPE_SECRET_KEY;
+  if (!secretKey) {
+    console.warn("STRIPE_SECRET_KEY is not set. Falling back to simulated Subscription Intent.");
+    res.json({
+      simulated: true,
+      clientSecret: "sub_mock_secret_" + Math.random().toString(36).substring(2, 15),
+      amount: planType === 'yearly' ? 19999 : 1999
+    });
+    return;
+  }
+
+  const priceId = planType === 'yearly'
+    ? (process.env.STRIPE_PRICE_ID_YEARLY || 'price_1TrVryBMbxh6jv0CdfYcFo2n')
+    : (process.env.STRIPE_PRICE_ID_MONTHLY || 'price_1TrVryBMbxh6jv0CYP2YmcFf');
+
+  try {
+    const stripe = getStripe();
+    
+    // Find or create customer
+    let customers = await stripe.customers.list({ email: userEmail, limit: 1 });
+    let customer;
+    if (customers.data.length > 0) {
+      customer = customers.data[0];
+    } else {
+      customer = await stripe.customers.create({
+        email: userEmail || undefined,
+        metadata: { userId: userId || 'anonymous' }
+      });
+    }
+
+    // Create Subscription with incomplete status
+    const subscription = await stripe.subscriptions.create({
+      customer: customer.id,
+      items: [{ price: priceId }],
+      payment_behavior: 'default_incomplete',
+      payment_settings: { save_default_payment_method: 'on_subscription' },
+      expand: ['latest_invoice.payment_intent'],
+      metadata: {
+        userId: userId || 'anonymous',
+        planType: planType || 'monthly',
+        academyName: "EDUSPHERE MANAGEMENT ACADEMY"
+      }
+    });
+
+    const invoice = subscription.latest_invoice as any;
+    const paymentIntent = invoice ? invoice.payment_intent : null;
+
+    if (!paymentIntent) {
+      res.json({
+        subscriptionId: subscription.id,
+        clientSecret: null,
+        amount: 0
+      });
+      return;
+    }
+
+    res.json({
+      subscriptionId: subscription.id,
+      clientSecret: paymentIntent.client_secret,
+      amount: paymentIntent.amount
+    });
+  } catch (error: any) {
+    console.error("Stripe Subscription Intent Error:", error);
+    res.status(500).json({ error: error.message || "Failed to initialize secure subscription payment intent." });
   }
 });
 
