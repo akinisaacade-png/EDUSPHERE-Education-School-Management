@@ -9,6 +9,8 @@ interface HeaderProps {
   setIsSubscribed?: (sub: boolean) => void;
   systemDate?: string;
   onUpdateSystemDate?: (date: string) => void;
+  trialDaysRemaining?: number;
+  isTrialExpired?: boolean;
 }
 
 export default function Header({ 
@@ -18,7 +20,9 @@ export default function Header({
   isSubscribed = true,
   setIsSubscribed,
   systemDate,
-  onUpdateSystemDate
+  onUpdateSystemDate,
+  trialDaysRemaining,
+  isTrialExpired = false
 }: HeaderProps) {
   const [showNotifications, setShowNotifications] = useState(false);
   const [searchVal, setSearchVal] = useState('');
@@ -84,6 +88,35 @@ export default function Header({
     const timer = setInterval(updateTime, 1000);
     return () => clearInterval(timer);
   }, []);
+
+  // Dynamically inject advance trial expiration warnings
+  useEffect(() => {
+    if (!isSubscribed && trialDaysRemaining !== undefined) {
+      setNotifications(prev => {
+        const idToCheck = 999;
+        const exists = prev.some(n => n.id === idToCheck);
+        
+        const text = isTrialExpired 
+          ? "🔒 Your 7-Day Free Trial has expired! Access is restricted until a plan is purchased."
+          : trialDaysRemaining <= 3 
+            ? `🚨 URGENT: Your 7-Day Free Trial expires in ${trialDaysRemaining} days! Subscribe now to avoid locking.`
+            : `⏳ Note: You have ${trialDaysRemaining} days remaining in your free trial period.`;
+            
+        if (exists) {
+          // Update existing trial notification text if it has changed
+          return prev.map(n => n.id === idToCheck ? { ...n, text } : n);
+        }
+        
+        return [
+          { id: idToCheck, text, type: 'alert', time: "Just now", unread: true },
+          ...prev
+        ];
+      });
+    } else if (isSubscribed) {
+      // Remove trial notification if subscribed
+      setNotifications(prev => prev.filter(n => n.id !== 999));
+    }
+  }, [isSubscribed, trialDaysRemaining, isTrialExpired]);
 
   const markAllRead = () => {
     setNotifications(prev => prev.map(n => ({ ...n, unread: false })));
@@ -242,13 +275,19 @@ export default function Header({
             className={`px-3 py-1.5 rounded-lg text-xs font-bold font-mono border transition flex items-center gap-1 cursor-pointer ${
               isSubscribed
                 ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/40 hover:bg-emerald-500/25'
-                : 'bg-rose-500/15 text-rose-400 border-rose-500/40 hover:bg-rose-500/25'
+                : isTrialExpired
+                  ? 'bg-rose-500/15 text-rose-400 border-rose-500/40 hover:bg-rose-500/25 animate-pulse'
+                  : 'bg-amber-500/15 text-amber-400 border-amber-500/40 hover:bg-amber-500/25 animate-pulse'
             }`}
             title="Click to toggle subscription status (VIP vs FREE TRIAL)"
             id="subscription-toggle-btn"
           >
             <Sparkles className={`h-3.5 w-3.5 ${isSubscribed ? 'animate-pulse text-gold-400' : 'text-slate-400'}`} />
-            {isSubscribed ? 'YES (VIP)' : 'NO (PREVIEW)'}
+            {isSubscribed 
+              ? 'YES (VIP)' 
+              : isTrialExpired 
+                ? 'TRIAL EXPIRED' 
+                : `TRIAL: ${trialDaysRemaining}D LEFT`}
           </button>
         </div>
 

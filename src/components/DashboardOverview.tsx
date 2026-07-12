@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { 
   Sparkles, ArrowRight, UserPlus, Receipt, UserCheck, Award, 
   CalendarDays, Activity, Plus, Trash2, Edit2, Lock, Check, X, 
-  BookOpen, Users, Clipboard, AlertCircle, RefreshCw, Calendar
+  BookOpen, Users, Clipboard, AlertCircle, RefreshCw, Calendar, FileSpreadsheet
 } from 'lucide-react';
 import { Event, AuditLog, CustomSection } from '../types';
 
@@ -143,6 +143,13 @@ export default function DashboardOverview({
                 >
                   <UserCheck className="h-3.5 w-3.5 text-emerald-400" />
                   Register Attendance
+                </button>
+                <button
+                  onClick={() => setCurrentModule('reports')}
+                  className="px-4 py-2 bg-navy-900 text-white hover:bg-navy-950 rounded-xl font-semibold text-xs transition border border-navy-600 flex items-center gap-1.5 cursor-pointer"
+                >
+                  <FileSpreadsheet className="h-3.5 w-3.5 text-rose-400" />
+                  View Reports
                 </button>
               </>
             )}

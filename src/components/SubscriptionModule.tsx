@@ -37,12 +37,20 @@ interface SubscriptionModuleProps {
   isSubscribed: boolean;
   setIsSubscribed: (sub: boolean) => void;
   userRole?: string;
+  trialDaysRemaining?: number;
+  isTrialExpired?: boolean;
+  onAdjustTrial?: (daysAgo: number) => void;
+  systemDate?: string;
 }
 
 export default function SubscriptionModule({ 
   isSubscribed, 
   setIsSubscribed,
-  userRole = 'Admin'
+  userRole = 'Admin',
+  trialDaysRemaining: propTrialDaysRemaining,
+  isTrialExpired: propIsTrialExpired,
+  onAdjustTrial,
+  systemDate
 }: SubscriptionModuleProps) {
   // Authentication Form States
   const [isSignUp, setIsSignUp] = useState(false);
@@ -70,6 +78,16 @@ export default function SubscriptionModule({
   const [trialDaysRemaining, setTrialDaysRemaining] = useState<number>(7);
   const [isTrialExpired, setIsTrialExpired] = useState<boolean>(false);
 
+  // Sync trial state with props if provided
+  useEffect(() => {
+    if (propTrialDaysRemaining !== undefined) {
+      setTrialDaysRemaining(propTrialDaysRemaining);
+    }
+    if (propIsTrialExpired !== undefined) {
+      setIsTrialExpired(propIsTrialExpired);
+    }
+  }, [propTrialDaysRemaining, propIsTrialExpired]);
+
   // Checkout modal state
   const [showCheckout, setShowCheckout] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState<'monthly' | 'yearly' | null>(null);
@@ -83,7 +101,7 @@ export default function SubscriptionModule({
   useEffect(() => {
     // 1. Listen to real Firebase Auth
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      if (user) {
+      if (user && !user.isAnonymous) {
         setCurrentUser(user);
         setError(null);
         // Sync custom subscription data from Firestore
@@ -381,6 +399,11 @@ export default function SubscriptionModule({
 
   // Adjust Trial start date to test expired vs active trials
   const handleAdjustTrial = (daysAgo: number) => {
+    if (onAdjustTrial) {
+      onAdjustTrial(daysAgo);
+      setSuccessMessage(`Trial adjusted to start ${daysAgo} days ago.`);
+      return;
+    }
     const adjustedDate = new Date();
     adjustedDate.setDate(adjustedDate.getDate() - daysAgo);
     localStorage.setItem('edu_trial_start', adjustedDate.toISOString());
@@ -492,6 +515,7 @@ export default function SubscriptionModule({
   };
 
   const activeUser = currentUser || localUser;
+  const backendActionUrl = `${(import.meta as any).env.VITE_API_BACKEND_URL || ''}/api/checkout/create-session`;
 
   return (
     <div className="space-y-6" id="subscription-module-container">
@@ -649,17 +673,23 @@ export default function SubscriptionModule({
                   </ul>
                 </div>
 
-                <button
-                  onClick={() => initiateCheckout('monthly')}
-                  className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer ${
-                    isSubscribed && selectedPlan !== 'yearly'
-                      ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30'
-                      : 'bg-gold-400 text-navy-950 hover:bg-gold-500'
-                  }`}
-                >
-                  <CreditCard className="h-4 w-4" />
-                  {isSubscribed && selectedPlan !== 'yearly' ? 'Renew Monthly Subscription' : 'Pay Monthly ($19.99)'}
-                </button>
+                {/* Secure Native Form Submitter */}
+                <form action={backendActionUrl} method="POST" className="w-full">
+                  <input type="hidden" name="planType" value="monthly" />
+                  <input type="hidden" name="userId" value={currentUser?.uid || 'local-demo-user'} />
+                  <input type="hidden" name="userEmail" value={currentUser?.email || localUser?.email || ''} />
+                  <button
+                    type="submit"
+                    className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer ${
+                      isSubscribed && selectedPlan !== 'yearly'
+                        ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30'
+                        : 'bg-gold-400 text-navy-950 hover:bg-gold-500'
+                    }`}
+                  >
+                    <CreditCard className="h-4 w-4" />
+                    {isSubscribed && selectedPlan !== 'yearly' ? 'Renew Monthly Subscription' : 'Pay Monthly ($19.99)'}
+                  </button>
+                </form>
               </div>
 
               {/* Yearly Plan */}
@@ -697,17 +727,23 @@ export default function SubscriptionModule({
                   </ul>
                 </div>
 
-                <button
-                  onClick={() => initiateCheckout('yearly')}
-                  className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer ${
-                    isSubscribed && selectedPlan === 'yearly'
-                      ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30'
-                      : 'bg-gold-400 text-navy-950 hover:bg-gold-500 shadow-lg shadow-gold-400/10'
-                  }`}
-                >
-                  <CreditCard className="h-4 w-4" />
-                  {isSubscribed && selectedPlan === 'yearly' ? 'Renew Yearly Subscription' : 'Pay Yearly ($199.99)'}
-                </button>
+                {/* Secure Native Form Submitter */}
+                <form action={backendActionUrl} method="POST" className="w-full">
+                  <input type="hidden" name="planType" value="yearly" />
+                  <input type="hidden" name="userId" value={currentUser?.uid || 'local-demo-user'} />
+                  <input type="hidden" name="userEmail" value={currentUser?.email || localUser?.email || ''} />
+                  <button
+                    type="submit"
+                    className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer ${
+                      isSubscribed && selectedPlan === 'yearly'
+                        ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30'
+                        : 'bg-gold-400 text-navy-950 hover:bg-gold-500 shadow-lg shadow-gold-400/10'
+                    }`}
+                  >
+                    <CreditCard className="h-4 w-4" />
+                    {isSubscribed && selectedPlan === 'yearly' ? 'Renew Yearly Subscription' : 'Pay Yearly ($199.99)'}
+                  </button>
+                </form>
               </div>
 
             </div>

@@ -12,6 +12,7 @@ const app = express();
 const PORT = 3000;
 
 app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true }));
 
 // API Route: Send Secure Email to Outside Mail
 app.post("/api/send-email", async (req, res) => {
@@ -353,54 +354,45 @@ const PRICE_IDS = {
 
 // API Route: Create Stripe Checkout Session (User Provided Pattern)
 app.post("/api/checkout/create-session", async (req, res) => {
-  const { planType, userId, userEmail } = req.body;
+  // Gracefully handles both JSON fetch and HTML Form post variables
+  const planType = req.body.planType;
+  const userId = req.body.userId || 'guest_user';
+  const userEmail = req.body.userEmail || '';
 
-  // 1. Validate the selected subscription plan
   const priceId = PRICE_IDS[planType as 'monthly' | 'yearly'];
   if (!priceId) {
-    res.status(400).json({ error: 'Invalid plan type selected.' });
+    res.status(400).send('Invalid plan type selected.');
     return;
   }
 
   const secretKey = process.env.STRIPE_SECRET_KEY;
+  const frontendUrl = process.env.FRONTEND_URL || req.headers.origin || `${req.protocol}://${req.get('host')}` || "http://localhost:3000";
+
   // Fallback to simulated checkout if Stripe keys are missing in preview env
   if (!secretKey) {
-    console.warn("STRIPE_SECRET_KEY is not set. Falling back to simulated billing portal.");
-    res.json({
-      simulated: true,
-      url: `${req.headers.origin || "http://localhost:3000"}?session_id=demo_session_active&plan=${planType}`
-    });
+    console.warn("STRIPE_SECRET_KEY is not set. Falling back to simulated billing portal redirect.");
+    const redirectUrl = `${frontendUrl}?session_id=demo_session_active&plan=${planType}&payment=success`;
+    res.redirect(303, redirectUrl);
     return;
   }
 
   try {
-    // 2. Create the Stripe Checkout Session
     const stripe = getStripe();
     const session = await stripe.checkout.sessions.create({
       mode: 'subscription',
       payment_method_types: ['card'],
-      line_items: [
-        {
-          price: priceId,
-          quantity: 1,
-        },
-      ],
-      // Pass metadata to track the purchase back to Edusphere's database
-      metadata: {
-        userId: userId || 'anonymous',
-        planType: planType || 'monthly',
-        academyName: "EDUSPHERE MANAGEMENT ACADEMY"
-      },
-      customer_email: userEmail || undefined,
-      success_url: `${process.env.FRONTEND_URL || req.headers.origin || "http://localhost:3000"}?session_id={CHECKOUT_SESSION_ID}&plan=${planType}&payment=success`,
-      cancel_url: `${process.env.FRONTEND_URL || req.headers.origin || "http://localhost:3000"}?canceled=true`,
+      line_items: [{ price: priceId, quantity: 1 }],
+      metadata: { userId: userId, academyName: "EDUSPHERE MANAGEMENT ACADEMY" },
+      customer_email: userEmail || undefined, 
+      success_url: `${frontendUrl}/dashboard?session_id={CHECKOUT_SESSION_ID}&plan=${planType}&payment=success`,
+      cancel_url: `${frontendUrl}/pricing?payment=cancelled`,
     });
 
-    // 3. Return the session URL back to the frontend
-    res.status(200).json({ id: session.id, url: session.url });
+    // Directly redirect the browser window straight to Stripe's secure servers
+    res.redirect(303, session.url);
   } catch (error: any) {
-    console.error('Stripe Session Creation Error:', error);
-    res.status(500).json({ error: 'Failed to initialize payment gateway. Please try again.' });
+    console.error('Stripe Error:', error);
+    res.status(500).send(`Payment Gateway Error: ${error.message}`);
   }
 });
 

@@ -261,6 +261,18 @@ export interface Event {
   recurring: boolean;
 }
 
+export interface CalendarItem {
+  id: string;
+  type: 'Exam' | 'Sports Event' | 'Public Holiday' | 'PTA Assembly';
+  title: string;
+  description: string;
+  start: string; // YYYY-MM-DDTHH:mm
+  end: string;   // YYYY-MM-DDTHH:mm
+  location?: string;
+  gradeId?: string;
+  classId?: string;
+}
+
 export interface Message {
   id: string;
   threadId: string;

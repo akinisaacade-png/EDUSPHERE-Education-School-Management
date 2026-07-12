@@ -1,8 +1,94 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    // Global default-deny safety net
     match /{document=**} {
-      allow read, write: if true;
+      allow read, write: if false;
+    }
+
+    // Helper functions
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // User collection rules
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow create: if isOwner(userId) 
+        && incoming().name is string 
+        && incoming().email is string;
+      allow update: if isOwner(userId) 
+        && incoming().name is string 
+        && incoming().email is string;
+      allow delete: if isOwner(userId);
+    }
+
+    // Settings collection rules (schoolProfile resides here)
+    match /settings/{settingId} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn();
+    }
+
+    // Educational databases (students, teachers, classes, guardians, invoices, announcements, messages, timetable_slots, auditLogs, custom_sections)
+    match /students/{studentId} {
+      allow read, write: if isSignedIn() && isValidId(studentId);
+    }
+
+    match /teachers/{teacherId} {
+      allow read, write: if isSignedIn() && isValidId(teacherId);
+    }
+
+    match /classes/{classId} {
+      allow read, write: if isSignedIn() && isValidId(classId);
+    }
+
+    match /guardians/{guardianId} {
+      allow read, write: if isSignedIn() && isValidId(guardianId);
+    }
+
+    match /invoices/{invoiceId} {
+      allow read, write: if isSignedIn() && isValidId(invoiceId);
+    }
+
+    match /announcements/{announcementId} {
+      allow read, write: if isSignedIn() && isValidId(announcementId);
+    }
+
+    match /messages/{messageId} {
+      allow read, write: if isSignedIn() && isValidId(messageId);
+    }
+
+    match /timetable_slots/{slotId} {
+      allow read, write: if isSignedIn() && isValidId(slotId);
+    }
+
+    match /auditLogs/{logId} {
+      allow read, write: if isSignedIn() && isValidId(logId);
+    }
+
+    match /custom_sections/{sectionId} {
+      allow read, write: if isSignedIn() && isValidId(sectionId);
+    }
+
+    match /calendar_items/{itemId} {
+      allow read, write: if isSignedIn() && isValidId(itemId);
     }
   }
 }

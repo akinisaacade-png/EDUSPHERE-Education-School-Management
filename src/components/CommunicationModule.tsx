@@ -33,6 +33,7 @@ interface CommunicationModuleProps {
   students?: any[];
   teachers?: any[];
   guardians?: any[];
+  currentModule?: string;
 }
 
 export default function CommunicationModule({
@@ -43,9 +44,21 @@ export default function CommunicationModule({
   onDeleteMessage,
   students = [],
   teachers = [],
-  guardians = []
+  guardians = [],
+  currentModule
 }: CommunicationModuleProps) {
   const [activeSubTab, setActiveSubTab] = useState<'notices' | 'inbox' | 'transcribe'>('notices');
+
+  // Synchronize internal tab selection with parent sidebar routing selection
+  React.useEffect(() => {
+    if (currentModule === 'messaging') {
+      setActiveSubTab('inbox');
+    } else if (currentModule === 'transcription') {
+      setActiveSubTab('transcribe');
+    } else if (currentModule === 'announcements' || currentModule === 'parent-portal') {
+      setActiveSubTab('notices');
+    }
+  }, [currentModule]);
 
   // Announcement States
   const [isAddingNotice, setIsAddingNotice] = useState(false);

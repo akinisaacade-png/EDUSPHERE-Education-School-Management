@@ -1877,28 +1877,32 @@ export default function StudentModule({
               </label>
 
               {/* Export Dropdown Options */}
-              <div className="flex items-center gap-1 bg-navy-900 border border-navy-600 rounded-xl p-0.5">
-                <button
-                  onClick={exportToExcel}
-                  className="p-1.5 hover:bg-navy-950 text-slate-300 hover:text-white rounded-lg transition"
-                  title="Export to Excel / CSV"
-                >
-                  <FileText className="h-3.5 w-3.5 text-emerald-400" />
-                </button>
+              <div className="flex items-center gap-1.5">
                 <button
                   onClick={exportToPDF}
-                  className="p-1.5 hover:bg-navy-950 text-slate-300 hover:text-white rounded-lg transition"
-                  title="Export to PDF"
+                  className="px-3 py-2 bg-navy-900 hover:bg-navy-950 border border-navy-600 text-slate-300 hover:text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
+                  title="Download student directory PDF"
                 >
                   <Download className="h-3.5 w-3.5 text-rose-400" />
+                  <span>Download PDF</span>
                 </button>
-                <button
-                  onClick={handlePrint}
-                  className="p-1.5 hover:bg-navy-950 text-slate-300 hover:text-white rounded-lg transition"
-                  title="Print Directory"
-                >
-                  <Printer className="h-3.5 w-3.5 text-cyan-400" />
-                </button>
+
+                <div className="flex items-center gap-1 bg-navy-900 border border-navy-600 rounded-xl p-0.5">
+                  <button
+                    onClick={exportToExcel}
+                    className="p-1.5 hover:bg-navy-950 text-slate-300 hover:text-white rounded-lg transition"
+                    title="Export to Excel / CSV"
+                  >
+                    <FileText className="h-3.5 w-3.5 text-emerald-400" />
+                  </button>
+                  <button
+                    onClick={handlePrint}
+                    className="p-1.5 hover:bg-navy-950 text-slate-300 hover:text-white rounded-lg transition"
+                    title="Print Directory"
+                  >
+                    <Printer className="h-3.5 w-3.5 text-cyan-400" />
+                  </button>
+                </div>
               </div>
 
               <button

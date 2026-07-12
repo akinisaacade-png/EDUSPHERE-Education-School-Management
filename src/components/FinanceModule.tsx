@@ -97,7 +97,6 @@ export default function FinanceModule({
     doc.text('Date Issued:', 115, 52);
     doc.setFont('Helvetica', 'normal');
     doc.text(invoice.dueDate, 145, 52);
-
     doc.setFont('Helvetica', 'bold');
     doc.text('Billed Amount:', 115, 60);
     doc.setFont('Helvetica', 'normal');
@@ -129,6 +128,73 @@ export default function FinanceModule({
     doc.text('Date Issued: 2026-07-09', 125, 145);
 
     doc.save(`Invoice_Receipt_${invoice.id}.pdf`);
+  };
+
+  // PDF Generator for entire current invoices table
+  const exportFinanceToPDF = () => {
+    const doc = new jsPDF();
+    
+    // Header
+    doc.setFillColor(10, 19, 48);
+    doc.rect(0, 0, 210, 25, 'F');
+    doc.setFillColor(244, 194, 76);
+    doc.rect(0, 25, 210, 2, 'F');
+
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('Helvetica', 'bold');
+    doc.setFontSize(14);
+    doc.text('EDUSPHERE ACADEMY - FEE INVOICES LEDGER', 15, 15);
+    doc.setFontSize(8);
+    doc.setFont('Helvetica', 'normal');
+    doc.text(`Generated on: ${new Date().toLocaleString()} | Filter: ${statusFilter}`, 15, 21);
+
+    // Headers
+    doc.setFillColor(240, 244, 248);
+    doc.rect(10, 35, 190, 8, 'F');
+    
+    doc.setTextColor(10, 19, 48);
+    doc.setFont('Helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.text('Invoice ID', 12, 40);
+    doc.text('Student Name', 40, 40);
+    doc.text('Admission ID', 85, 40);
+    doc.text('Term', 115, 40);
+    doc.text('Billed', 135, 40);
+    doc.text('Paid', 155, 40);
+    doc.text('Balance', 172, 40);
+    doc.text('Status', 188, 40);
+
+    let currentY = 47;
+    doc.setFont('Helvetica', 'normal');
+    filteredInvoices.slice(0, 25).forEach((inv, idx) => {
+      if (idx % 2 === 1) {
+        doc.setFillColor(248, 250, 252);
+        doc.rect(10, currentY - 4, 190, 6, 'F');
+      }
+      const studentName = getStudentName(inv.studentId);
+      const admissionNo = getStudentAdmission(inv.studentId);
+      const billed = inv.amount !== undefined ? inv.amount : inv.totalAmount || 0;
+      const paid = inv.amountPaid !== undefined ? inv.amountPaid : inv.paidAmount || 0;
+
+      doc.text(inv.id.substring(0, 10), 12, currentY);
+      doc.text(studentName.substring(0, 20), 40, currentY);
+      doc.text(admissionNo, 85, currentY);
+      doc.text(inv.term || 'Term 1', 115, currentY);
+      doc.text(`$${billed.toLocaleString()}`, 135, currentY);
+      doc.text(`$${paid.toLocaleString()}`, 155, currentY);
+      doc.text(`$${inv.balance.toLocaleString()}`, 172, currentY);
+      doc.text(inv.status, 188, currentY);
+      
+      currentY += 6;
+    });
+
+    if (filteredInvoices.length > 25) {
+      doc.setFont('Helvetica', 'italic');
+      doc.setFontSize(7);
+      doc.text(`... and ${filteredInvoices.length - 25} more invoices filtered.`, 15, currentY);
+    }
+
+    doc.save(`fee_invoices_${new Date().toISOString().split('T')[0]}.pdf`);
   };
 
   const handleRecordSubmit = (e: React.FormEvent) => {
@@ -185,13 +251,22 @@ export default function FinanceModule({
           </div>
         </div>
 
-        <button
-          onClick={() => setIsAddInvoiceOpen(true)}
-          className="px-4 py-2 bg-gold-400 text-navy-950 hover:bg-gold-500 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-md shadow-gold-400/10"
-        >
-          <Plus className="h-4 w-4" />
-          Create Invoice Fee
-        </button>
+        <div className="flex items-center gap-3">
+          <button
+            onClick={exportFinanceToPDF}
+            className="px-4 py-2 bg-navy-900 text-white hover:bg-navy-950 rounded-xl text-xs font-bold transition border border-navy-600 flex items-center gap-1.5 cursor-pointer"
+          >
+            <Download className="h-4 w-4 text-rose-400" />
+            Download PDF
+          </button>
+          <button
+            onClick={() => setIsAddInvoiceOpen(true)}
+            className="px-4 py-2 bg-gold-400 text-navy-950 hover:bg-gold-500 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-md shadow-gold-400/10"
+          >
+            <Plus className="h-4 w-4" />
+            Create Invoice Fee
+          </button>
+        </div>
       </div>
 
       {/* Ledger Table lists */}
