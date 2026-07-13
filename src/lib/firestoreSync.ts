@@ -136,11 +136,55 @@ export async function seedFirestoreIfEmpty() {
 }
 
 // Subscriptions / Listeners for real-time synchronization
+enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+  };
+}
+
+import { auth } from "./firebase";
+
+function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+    },
+    operationType,
+    path
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
+
 export function subscribeSchoolProfile(callback: (profile: SchoolProfileType) => void) {
+  const pathForProfile = "settings/schoolProfile";
   return onSnapshot(doc(db, "settings", "schoolProfile"), (docSnap) => {
     if (docSnap.exists()) {
       callback(docSnap.data() as SchoolProfileType);
     }
+  }, (error) => {
+    handleFirestoreError(error, OperationType.GET, pathForProfile);
   });
 }
 
@@ -155,27 +199,46 @@ export function subscribeCollection<T extends { id: string }>(
     });
     callback(list);
   }, (error) => {
-    console.error(`Error subscribing to ${colName}:`, error);
+    handleFirestoreError(error, OperationType.GET, colName);
   });
 }
 
 // Direct Mutators for Cloud Storage
 export async function saveSchoolProfile(profile: SchoolProfileType) {
-  await setDoc(doc(db, "settings", "schoolProfile"), profile);
+  const pathForProfile = "settings/schoolProfile";
+  try {
+    await setDoc(doc(db, "settings", "schoolProfile"), profile);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, pathForProfile);
+  }
 }
 
 export async function addOrUpdateDocument(colName: string, id: string, data: any) {
-  await setDoc(doc(db, colName, id), data);
+  const pathForDoc = `${colName}/${id}`;
+  try {
+    await setDoc(doc(db, colName, id), data);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, pathForDoc);
+  }
 }
 
 export async function deleteDocument(colName: string, id: string) {
-  await deleteDoc(doc(db, colName, id));
+  const pathForDoc = `${colName}/${id}`;
+  try {
+    await deleteDoc(doc(db, colName, id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, pathForDoc);
+  }
 }
 
 export async function deleteMultipleDocuments(colName: string, ids: string[]) {
-  const batch = writeBatch(db);
-  ids.forEach((id) => {
-    batch.delete(doc(db, colName, id));
-  });
-  await batch.commit();
+  try {
+    const batch = writeBatch(db);
+    ids.forEach((id) => {
+      batch.delete(doc(db, colName, id));
+    });
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, colName);
+  }
 }

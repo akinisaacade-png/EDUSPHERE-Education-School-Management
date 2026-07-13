@@ -18,10 +18,20 @@ const PORT = 3000;
 // Lazy initializer for Firebase Admin SDK
 let adminApp: any = null;
 function getFirestoreAdmin() {
+  let databaseId: string | undefined = undefined;
+  const configPath = path.join(process.cwd(), "firebase-applet-config.json");
+  if (fs.existsSync(configPath)) {
+    try {
+      const appletConfig = JSON.parse(fs.readFileSync(configPath, "utf-8"));
+      databaseId = appletConfig.firestoreDatabaseId;
+    } catch (e) {
+      console.error("Failed to parse firebase-applet-config.json:", e);
+    }
+  }
+
   if (getApps().length === 0) {
     try {
       let config = {};
-      const configPath = path.join(process.cwd(), "firebase-applet-config.json");
       if (fs.existsSync(configPath)) {
         const appletConfig = JSON.parse(fs.readFileSync(configPath, "utf-8"));
         config = {
@@ -34,7 +44,7 @@ function getFirestoreAdmin() {
       throw error;
     }
   }
-  return getFirestore();
+  return databaseId ? getFirestore(databaseId) : getFirestore();
 }
 
 // Lazy initializer for Stripe

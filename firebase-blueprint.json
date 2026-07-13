@@ -1,0 +1,259 @@
+{
+  "entities": {
+    "SchoolProfile": {
+      "title": "SchoolProfile",
+      "description": "General profile information and settings for the school.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "logoUrl": { "type": "string" },
+        "address": { "type": "string" },
+        "academicYear": { "type": "string" },
+        "principal": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "website": { "type": "string" },
+        "accreditationCode": { "type": "string" }
+      },
+      "required": ["id", "name"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Announcements made by administrators or teachers.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "content": { "type": "string" },
+        "category": { "type": "string" },
+        "targetAudience": { "type": "string" },
+        "postedBy": { "type": "string" },
+        "date": { "type": "string" }
+      },
+      "required": ["id", "title", "content", "category", "targetAudience", "postedBy"]
+    },
+    "SecureMessage": {
+      "title": "SecureMessage",
+      "description": "Secure messages sent between platform participants.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "senderRole": { "type": "string" },
+        "recipientId": { "type": "string" },
+        "recipientName": { "type": "string" },
+        "subject": { "type": "string" },
+        "body": { "type": "string" },
+        "timestamp": { "type": "string" },
+        "status": { "type": "string" }
+      },
+      "required": ["id", "senderId", "senderName", "recipientId", "subject", "body"]
+    },
+    "User": {
+      "title": "User",
+      "description": "Main user accounts and their subscriptions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "role": { "type": "string" },
+        "name": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "avatarUrl": { "type": "string" },
+        "isSubscribed": { "type": "boolean" },
+        "subscriptionId": { "type": "string" },
+        "plan": { "type": "string" },
+        "subscribedAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id"]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Information about a registered student.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "admissionNo": { "type": "string" },
+        "gradeLevel": { "type": "string" },
+        "section": { "type": "string" },
+        "dob": { "type": "string" },
+        "enrollDate": { "type": "string" },
+        "status": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "attendanceRate": { "type": "number" },
+        "feeStatus": { "type": "string" }
+      },
+      "required": ["id", "name"]
+    },
+    "Guardian": {
+      "title": "Guardian",
+      "description": "Guardians or parents of students.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "relationship": { "type": "string" },
+        "contactInfo": { "type": "string" },
+        "emergencyContact": { "type": "boolean" }
+      },
+      "required": ["id", "name"]
+    },
+    "Teacher": {
+      "title": "Teacher",
+      "description": "Faculty and teaching staff.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "employeeNo": { "type": "string" },
+        "department": { "type": "string" },
+        "employmentStatus": { "type": "string" },
+        "hireDate": { "type": "string" },
+        "avatarUrl": { "type": "string" }
+      },
+      "required": ["id", "name"]
+    },
+    "ClassSection": {
+      "title": "ClassSection",
+      "description": "Academic classes and sections.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "gradeLevel": { "type": "string" },
+        "sectionName": { "type": "string" },
+        "academicYear": { "type": "string" },
+        "classTeacherId": { "type": "string" },
+        "roomNo": { "type": "string" },
+        "capacity": { "type": "number" }
+      },
+      "required": ["id", "gradeLevel", "sectionName"]
+    },
+    "TimetableSlot": {
+      "title": "TimetableSlot",
+      "description": "Individual slots in the weekly timetable.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "classSectionId": { "type": "string" },
+        "dayOfWeek": { "type": "string" },
+        "period": { "type": "number" },
+        "subjectId": { "type": "string" },
+        "teacherId": { "type": "string" },
+        "room": { "type": "string" },
+        "startTime": { "type": "string" },
+        "endTime": { "type": "string" }
+      },
+      "required": ["id", "classSectionId", "dayOfWeek", "period", "subjectId"]
+    },
+    "FeeInvoice": {
+      "title": "FeeInvoice",
+      "description": "Fee invoices issued to students.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "studentId": { "type": "string" },
+        "studentName": { "type": "string" },
+        "gradeLevel": { "type": "string" },
+        "totalAmount": { "type": "number" },
+        "amountPaid": { "type": "number" },
+        "balance": { "type": "number" },
+        "status": { "type": "string" },
+        "dueDate": { "type": "string" }
+      },
+      "required": ["id", "studentId", "totalAmount"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Platform audit logging for actions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "action": { "type": "string" },
+        "entity": { "type": "string" },
+        "entityId": { "type": "string" },
+        "timestamp": { "type": "string" }
+      },
+      "required": ["id", "userId", "action", "timestamp"]
+    },
+    "CustomSection": {
+      "title": "CustomSection",
+      "description": "Custom content sections for different user roles.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "viewId": { "type": "string" },
+        "title": { "type": "string" },
+        "content": { "type": "string" },
+        "category": { "type": "string" },
+        "icon": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "viewId", "title", "content"]
+    }
+  },
+  "firestore": {
+    "/settings/schoolProfile": {
+      "schema": "SchoolProfile",
+      "description": "Primary settings and configuration details for the academy."
+    },
+    "/announcements/{announcementId}": {
+      "schema": "Announcement",
+      "description": "All public and academic announcements."
+    },
+    "/messages/{messageId}": {
+      "schema": "SecureMessage",
+      "description": "Secure emails sent between administrative users, teachers, and parents."
+    },
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "Information about authorized logins, subscription status, and access plan."
+    },
+    "/students/{studentId}": {
+      "schema": "Student",
+      "description": "Official records of students enrolled at the institution."
+    },
+    "/guardians/{guardianId}": {
+      "schema": "Guardian",
+      "description": "Primary and emergency parent contacts linked to students."
+    },
+    "/teachers/{teacherId}": {
+      "schema": "Teacher",
+      "description": "Qualified educational faculty records."
+    },
+    "/classes/{classId}": {
+      "schema": "ClassSection",
+      "description": "School classes, levels, and sectional setups."
+    },
+    "/timetable_slots/{slotId}": {
+      "schema": "TimetableSlot",
+      "description": "Scheduled periods and classes for sections."
+    },
+    "/invoices/{invoiceId}": {
+      "schema": "FeeInvoice",
+      "description": "Financial invoices for school fees and billing records."
+    },
+    "/auditLogs/{logId}": {
+      "schema": "AuditLog",
+      "description": "Administrative records tracking modification logs."
+    },
+    "/custom_sections/{sectionId}": {
+      "schema": "CustomSection",
+      "description": "User interface customizations tailored for roles."
+    }
+  }
+}

@@ -1,8 +1,241 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    // 1. Standalone global security helper functions
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // 2. Individual entity validation blueprints to prevent update-gaps and values poisoning
+    function isValidSchoolProfile(data) {
+      return data.keys().hasAll(['id', 'name'])
+        && data.id is string && data.id.size() <= 128
+        && data.name is string && data.name.size() <= 200
+        && (!('address' in data) || (data.address is string && data.address.size() <= 500))
+        && (!('principal' in data) || (data.principal is string && data.principal.size() <= 100))
+        && (!('email' in data) || (data.email is string && data.email.size() <= 150))
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 30));
+    }
+
+    function isValidAnnouncement(data) {
+      return data.keys().hasAll(['id', 'title', 'content', 'category', 'targetAudience', 'postedBy'])
+        && data.id is string && data.id.size() <= 128
+        && data.title is string && data.title.size() <= 200
+        && data.content is string && data.content.size() <= 5000
+        && data.category is string && data.category.size() <= 50
+        && data.targetAudience is string && data.targetAudience.size() <= 100
+        && data.postedBy is string && data.postedBy.size() <= 100;
+    }
+
+    function isValidSecureMessage(data) {
+      return data.keys().hasAll(['id', 'senderId', 'senderName', 'recipientId', 'subject', 'body'])
+        && data.id is string && data.id.size() <= 128
+        && data.senderId is string && data.senderId.size() <= 128
+        && data.senderId == request.auth.uid // Enforce sender matches actual sender authentication (Identity Integrity)
+        && data.senderName is string && data.senderName.size() <= 150
+        && data.recipientId is string && data.recipientId.size() <= 128
+        && data.subject is string && data.subject.size() <= 250
+        && data.body is string && data.body.size() <= 10000;
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['id'])
+        && data.id is string && data.id.size() <= 128
+        && (!('role' in data) || (data.role is string && data.role.size() <= 50))
+        && (!('name' in data) || (data.name is string && data.name.size() <= 200))
+        && (!('email' in data) || (data.email is string && data.email.size() <= 150))
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 30))
+        && (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 1000));
+    }
+
+    function isValidStudent(data) {
+      return data.keys().hasAll(['id', 'name'])
+        && data.id is string && data.id.size() <= 128
+        && data.name is string && data.name.size() <= 200
+        && (!('email' in data) || (data.email is string && data.email.size() <= 150))
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 30))
+        && (!('gradeLevel' in data) || (data.gradeLevel is string && data.gradeLevel.size() <= 50))
+        && (!('section' in data) || (data.section is string && data.section.size() <= 20))
+        && (!('status' in data) || (data.status is string && data.status.size() <= 50));
+    }
+
+    function isValidGuardian(data) {
+      return data.keys().hasAll(['id', 'name'])
+        && data.id is string && data.id.size() <= 128
+        && data.name is string && data.name.size() <= 200
+        && (!('email' in data) || (data.email is string && data.email.size() <= 150))
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 30));
+    }
+
+    function isValidTeacher(data) {
+      return data.keys().hasAll(['id', 'name'])
+        && data.id is string && data.id.size() <= 128
+        && data.name is string && data.name.size() <= 200
+        && (!('email' in data) || (data.email is string && data.email.size() <= 150))
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 30))
+        && (!('department' in data) || (data.department is string && data.department.size() <= 100));
+    }
+
+    function isValidClassSection(data) {
+      return data.keys().hasAll(['id', 'gradeLevel', 'sectionName'])
+        && data.id is string && data.id.size() <= 128
+        && data.gradeLevel is string && data.gradeLevel.size() <= 50
+        && data.sectionName is string && data.sectionName.size() <= 50;
+    }
+
+    function isValidTimetableSlot(data) {
+      return data.keys().hasAll(['id', 'classSectionId', 'dayOfWeek', 'period', 'subjectId'])
+        && data.id is string && data.id.size() <= 128
+        && data.classSectionId is string && data.classSectionId.size() <= 128
+        && data.dayOfWeek is string && data.dayOfWeek.size() <= 30
+        && data.period is int && data.period >= 1 && data.period <= 10
+        && data.subjectId is string && data.subjectId.size() <= 100;
+    }
+
+    function isValidFeeInvoice(data) {
+      return data.keys().hasAll(['id', 'studentId', 'totalAmount'])
+        && data.id is string && data.id.size() <= 128
+        && data.studentId is string && data.studentId.size() <= 128
+        && data.totalAmount is number;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['id', 'userId', 'action', 'timestamp'])
+        && data.id is string && data.id.size() <= 128
+        && data.userId is string && data.userId.size() <= 128
+        && data.action is string && data.action.size() <= 1000
+        && data.timestamp is string && data.timestamp.size() <= 100;
+    }
+
+    function isValidCustomSection(data) {
+      return data.keys().hasAll(['id', 'viewId', 'title', 'content'])
+        && data.id is string && data.id.size() <= 128
+        && data.viewId is string && data.viewId.size() <= 50
+        && data.title is string && data.title.size() <= 200
+        && data.content is string && data.content.size() <= 10000;
+    }
+
+
+    // ==========================================
+    // Rule Definitions for each path
+    // ==========================================
+
+    // Fallback default catch-all (Secure by Default)
     match /{document=**} {
-      allow read, write: if true;
+      allow read, write: if false;
+    }
+
+    // 1. Settings Collection
+    match /settings/{docId} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() && isValidSchoolProfile(incoming()) && isValidId(docId);
+    }
+
+    // 2. Announcements
+    match /announcements/{announcementId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && isValidAnnouncement(incoming()) && isValidId(announcementId);
+      allow update: if isSignedIn() && isValidAnnouncement(incoming()) && isValidId(announcementId);
+      allow delete: if isSignedIn() && isValidId(announcementId);
+    }
+
+    // 3. Secure Emails/Messages
+    match /messages/{messageId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && isValidSecureMessage(incoming()) && isValidId(messageId);
+      allow update: if isSignedIn() && isValidSecureMessage(incoming()) && isValidId(messageId);
+      allow delete: if isSignedIn() && isValidId(messageId);
+    }
+
+    // 4. Users / Subscription Accounts
+    match /users/{userId} {
+      allow read: if isSignedIn();
+      
+      // Allow user to write/update their own profile, but strictly block self-modifying billing & role status via client (Zero-Trust)
+      allow create: if isOwner(userId) && isValidUser(incoming()) && isValidId(userId);
+      allow update: if isOwner(userId) && isValidUser(incoming()) && isValidId(userId) && (
+        !incoming().diff(existing()).affectedKeys().hasAny(['isSubscribed', 'subscriptionId', 'plan', 'subscribedAt', 'role'])
+      );
+    }
+
+    // 5. Students Records
+    match /students/{studentId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && isValidStudent(incoming()) && isValidId(studentId);
+      allow update: if isSignedIn() && isValidStudent(incoming()) && isValidId(studentId);
+      allow delete: if isSignedIn() && isValidId(studentId);
+    }
+
+    // 6. Guardians Records
+    match /guardians/{guardianId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && isValidGuardian(incoming()) && isValidId(guardianId);
+      allow update: if isSignedIn() && isValidGuardian(incoming()) && isValidId(guardianId);
+      allow delete: if isSignedIn() && isValidId(guardianId);
+    }
+
+    // 7. Teachers Records
+    match /teachers/{teacherId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && isValidTeacher(incoming()) && isValidId(teacherId);
+      allow update: if isSignedIn() && isValidTeacher(incoming()) && isValidId(teacherId);
+      allow delete: if isSignedIn() && isValidId(teacherId);
+    }
+
+    // 8. Classes & Sections
+    match /classes/{classId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && isValidClassSection(incoming()) && isValidId(classId);
+      allow update: if isSignedIn() && isValidClassSection(incoming()) && isValidId(classId);
+      allow delete: if isSignedIn() && isValidId(classId);
+    }
+
+    // 9. Timetable
+    match /timetable_slots/{slotId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && isValidTimetableSlot(incoming()) && isValidId(slotId);
+      allow update: if isSignedIn() && isValidTimetableSlot(incoming()) && isValidId(slotId);
+      allow delete: if isSignedIn() && isValidId(slotId);
+    }
+
+    // 10. Fee Invoices
+    match /invoices/{invoiceId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && isValidFeeInvoice(incoming()) && isValidId(invoiceId);
+      allow update: if isSignedIn() && isValidFeeInvoice(incoming()) && isValidId(invoiceId);
+      allow delete: if isSignedIn() && isValidId(invoiceId);
+    }
+
+    // 11. Audit Logs (Write-Once / Create-Only Pattern)
+    match /auditLogs/{logId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && isValidAuditLog(incoming()) && isValidId(logId);
+      allow update, delete: if false; // Protect history integrity
+    }
+
+    // 12. Custom Sections
+    match /custom_sections/{sectionId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && isValidCustomSection(incoming()) && isValidId(sectionId);
+      allow update: if isSignedIn() && isValidCustomSection(incoming()) && isValidId(sectionId);
+      allow delete: if isSignedIn() && isValidId(sectionId);
     }
   }
 }
