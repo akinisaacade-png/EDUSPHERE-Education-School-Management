@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   FolderTree,
   CalendarDays,
@@ -43,9 +43,6 @@ interface AcademicsModuleProps {
   onDeleteTimetableSlot: (id: string) => void;
   onAddAnnouncement?: (ann: any) => void;
   onSendMessage?: (msg: any) => void;
-  systemDate?: string;
-  onAddStudentToClass?: (studentName: string, admissionNo: string, classId: string, initialStatus: 'Present' | 'Absent' | 'Late' | 'Excused') => Promise<string>;
-  currentModule?: string;
 }
 
 export default function AcademicsModule({
@@ -58,56 +55,12 @@ export default function AcademicsModule({
   onAddTimetableSlot,
   onDeleteTimetableSlot,
   onAddAnnouncement,
-  onSendMessage,
-  systemDate,
-  onAddStudentToClass,
-  currentModule
+  onSendMessage
 }: AcademicsModuleProps) {
   const [activeTab, setActiveTab] = useState<'classes' | 'timetable' | 'attendance' | 'exams'>('classes');
-
-  // Synchronize active sub-tab with parent sidebar routing selection
-  useEffect(() => {
-    if (currentModule === 'classes' || currentModule === 'timetable' || currentModule === 'attendance' || currentModule === 'exams') {
-      setActiveTab(currentModule as 'classes' | 'timetable' | 'attendance' | 'exams');
-    }
-  }, [currentModule]);
   
   // Expanded Class items state
   const [expandedClassId, setExpandedClassId] = useState<string | null>(null);
-
-  // Add Class Division States
-  const [isAddClassOpen, setIsAddClassOpen] = useState(false);
-  const [classForm, setClassForm] = useState({
-    gradeLevel: 'Grade 10',
-    sectionName: 'A',
-    classTeacherId: teachers[0]?.id || '',
-    roomNo: '',
-    capacity: 30
-  });
-
-  const handleAddClassSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!classForm.gradeLevel.trim() || !classForm.sectionName.trim() || !classForm.roomNo.trim()) {
-      alert('Please fill out all required fields.');
-      return;
-    }
-    onAddClass({
-      gradeLevel: classForm.gradeLevel,
-      sectionName: classForm.sectionName,
-      academicYear: '2026-2027',
-      classTeacherId: classForm.classTeacherId,
-      roomNo: classForm.roomNo,
-      capacity: Number(classForm.capacity)
-    });
-    setIsAddClassOpen(false);
-    setClassForm({
-      gradeLevel: 'Grade 10',
-      sectionName: 'A',
-      classTeacherId: teachers[0]?.id || '',
-      roomNo: '',
-      capacity: 30
-    });
-  };
 
   // Selected Class details for timetable/register/gradebook
   const [selectedClassId, setSelectedClassId] = useState<string>(classes[0]?.id || '');
@@ -128,82 +81,9 @@ export default function AcademicsModule({
   const [slotToEditId, setSlotToEditId] = useState<string | null>(null);
 
   // Daily attendance state
-  const [attendanceDate, setAttendanceDate] = useState(systemDate || '2026-07-09');
-
-  useEffect(() => {
-    if (systemDate) {
-      setAttendanceDate(systemDate);
-    }
-  }, [systemDate]);
-
+  const [attendanceDate, setAttendanceDate] = useState('2026-07-09');
   const [attendanceLogs, setAttendanceLogs] = useState<Record<string, 'Present' | 'Absent' | 'Late' | 'Excused'>>({});
   const [attendanceSubTab, setAttendanceSubTab] = useState<'register' | 'analytics'>('register');
-
-  // Add student in Daily Register states
-  const [isAddingStudent, setIsAddingStudent] = useState(false);
-  const [newStudentName, setNewStudentName] = useState('');
-  const [newStudentAdmissionNo, setNewStudentAdmissionNo] = useState('');
-  const [newStudentStatus, setNewStudentStatus] = useState<'Present' | 'Absent' | 'Late' | 'Excused'>('Present');
-  const [attendanceError, setAttendanceError] = useState<string | null>(null);
-  const [attendanceSuccessMsg, setAttendanceSuccessMsg] = useState<string | null>(null);
-  const [isSubmittingStudent, setIsSubmittingStudent] = useState(false);
-
-  const handleAddStudentToRegister = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newStudentName.trim()) {
-      setAttendanceError('Please enter a student name.');
-      return;
-    }
-    
-    setAttendanceError(null);
-    setAttendanceSuccessMsg(null);
-    setIsSubmittingStudent(true);
-
-    const activeClass = getSelectedClass();
-    if (!activeClass) {
-      setAttendanceError('Please select a valid class first.');
-      setIsSubmittingStudent(false);
-      return;
-    }
-
-    try {
-      const generatedAdmNo = newStudentAdmissionNo.trim() || `ADM${Math.floor(100000 + Math.random() * 900000)}`;
-      
-      if (onAddStudentToClass) {
-        const newId = await onAddStudentToClass(
-          newStudentName.trim(),
-          generatedAdmNo,
-          activeClass.id,
-          newStudentStatus
-        );
-        if (newId) {
-          setAttendanceLogs(prev => ({
-            ...prev,
-            [newId]: newStudentStatus
-          }));
-        }
-      }
-
-      setAttendanceSuccessMsg(`Successfully added student "${newStudentName}" with Admission No: "${generatedAdmNo}" with status "${newStudentStatus}".`);
-      
-      // Reset form
-      setNewStudentName('');
-      setNewStudentAdmissionNo('');
-      setNewStudentStatus('Present');
-      setIsAddingStudent(false);
-
-      // Auto dismiss success after 6 seconds
-      setTimeout(() => {
-        setAttendanceSuccessMsg(null);
-      }, 6000);
-
-    } catch (err: any) {
-      console.error(err);
-      setAttendanceError('Failed to add student to register. Please try again.');
-    } finally {
-      setIsSubmittingStudent(false);
-    }
-  };
 
   const monthlyAttendanceData = [
     { name: 'Sep', 'Grade 9-12': 94.2, 'Grade 5-8': 95.8, 'Grade 1-4': 93.1 },
@@ -443,7 +323,7 @@ export default function AcademicsModule({
     doc.setFont('Helvetica', 'bold');
     doc.text('Date Issued:', 115, 62);
     doc.setFont('Helvetica', 'normal');
-    doc.text(attendanceDate, 145, 62);
+    doc.text('2026-07-09', 145, 62);
 
     doc.setFont('Helvetica', 'bold');
     doc.text('Attendance %:', 115, 70);
@@ -705,195 +585,52 @@ export default function AcademicsModule({
         
         {/* TAB 1: Classes grid expandable list */}
         {activeTab === 'classes' && (
-          <div className="space-y-6">
-            {/* Action Bar */}
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-navy-800 border border-navy-600 p-5 rounded-2xl">
-              <div>
-                <h3 className="text-base font-serif font-bold text-white">Grades, Divisions & Advising</h3>
-                <p className="text-xs text-slate-400">Manage registered grade sections, assigned home-room faculty advisors, and capacity thresholds.</p>
-              </div>
-              <button
-                onClick={() => setIsAddClassOpen(true)}
-                className="px-4 py-2 bg-gold-400 text-navy-950 hover:bg-gold-500 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-md shadow-gold-400/10 self-stretch sm:self-auto justify-center"
-              >
-                <Plus className="h-4 w-4" />
-                Add Class Division
-              </button>
-            </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            {classes.map(cls => {
+              const isExpanded = expandedClassId === cls.id;
+              const classTeacher = teachers.find(t => t.id === cls.classTeacherId);
+              const classStudentsCount = cls.studentIds.length;
 
-            {/* Classes Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {classes.map(cls => {
-                const isExpanded = expandedClassId === cls.id;
-                const classTeacher = teachers.find(t => t.id === cls.classTeacherId);
-                const classStudentsCount = cls.studentIds.length;
-
-                return (
-                  <div key={cls.id} className="bg-navy-800 border border-navy-600 rounded-2xl overflow-hidden hover:border-gold-400/20 transition-all">
-                    <div 
-                      onClick={() => setExpandedClassId(isExpanded ? null : cls.id)}
-                      className="p-5 flex items-center justify-between cursor-pointer"
-                    >
-                      <div>
-                        <h3 className="font-serif text-lg font-bold text-white">{cls.gradeLevel} - Section {cls.sectionName}</h3>
-                        <p className="text-xs text-slate-400 mt-1">Class Advisor: {classTeacher?.name || 'Unassigned'} | Room: {cls.roomNo}</p>
-                      </div>
-                      <div className="flex items-center gap-3">
-                        <span className="text-[11px] font-bold font-mono text-gold-400 bg-gold-400/10 border border-gold-400/20 px-2 py-0.5 rounded-full">
-                          {classStudentsCount} / {cls.capacity} Enrolled
-                        </span>
-                        
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (confirm(`Are you sure you want to permanently delete the class "${cls.gradeLevel} - Section ${cls.sectionName}"?`)) {
-                              onDeleteClass(cls.id);
-                            }
-                          }}
-                          className="p-1.5 hover:bg-navy-700 text-rose-400 hover:text-rose-500 rounded-lg transition"
-                          title="Delete Class Division"
-                        >
-                          <Trash className="h-4 w-4" />
-                        </button>
-
-                        {isExpanded ? <ChevronUp className="h-4.5 w-4.5 text-slate-400" /> : <ChevronDown className="h-4.5 w-4.5 text-slate-400" />}
-                      </div>
-                    </div>
-
-                    {/* Expanded list of enrolled student lines */}
-                    {isExpanded && (
-                      <div className="bg-navy-900/40 p-4 border-t border-navy-600/60 space-y-2">
-                        <span className="text-[10px] text-slate-400 font-mono tracking-wider uppercase block">Registered Class Student Roster</span>
-                        <div className="divide-y divide-navy-600/20">
-                          {students
-                            .filter(s => cls.studentIds.includes(s.id))
-                            .map(s => (
-                              <div key={s.id} className="py-2.5 flex items-center justify-between text-xs text-slate-200">
-                                <span className="font-medium">{s.name}</span>
-                                <span className="font-mono text-slate-400">{s.admissionNo}</span>
-                              </div>
-                            ))}
-                          {classStudentsCount === 0 && (
-                            <p className="text-xs text-slate-400 py-3 text-center">No students registered in this division.</p>
-                          )}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Add Class Modal Dialog */}
-            {isAddClassOpen && (
-              <div className="fixed inset-0 bg-navy-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-                <div className="bg-navy-900 border border-navy-600 rounded-2xl w-full max-w-md overflow-hidden shadow-2xl animate-scaleUp">
-                  <div className="p-6 border-b border-navy-600/60 flex items-center justify-between">
-                    <h3 className="text-lg font-serif font-bold text-white">Create Class Division</h3>
-                    <button 
-                      onClick={() => setIsAddClassOpen(false)}
-                      className="p-1.5 hover:bg-navy-800 rounded-lg text-slate-400 hover:text-white transition cursor-pointer"
-                    >
-                      <X className="h-5 w-5" />
-                    </button>
-                  </div>
-
-                  <form onSubmit={handleAddClassSubmit} className="p-6 space-y-4">
+              return (
+                <div key={cls.id} className="bg-navy-800 border border-navy-600 rounded-2xl overflow-hidden hover:border-gold-400/20 transition-all">
+                  <div 
+                    onClick={() => setExpandedClassId(isExpanded ? null : cls.id)}
+                    className="p-5 flex items-center justify-between cursor-pointer"
+                  >
                     <div>
-                      <label className="block text-slate-400 text-xs font-mono font-bold uppercase tracking-wider mb-1.5">Grade Level *</label>
-                      <select
-                        value={classForm.gradeLevel}
-                        onChange={(e) => setClassForm({ ...classForm, gradeLevel: e.target.value })}
-                        className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-gold-400 cursor-pointer"
-                      >
-                        <option value="Pre-K">Pre-K</option>
-                        <option value="Kindergarten">Kindergarten</option>
-                        <option value="Grade 1">Grade 1</option>
-                        <option value="Grade 2">Grade 2</option>
-                        <option value="Grade 3">Grade 3</option>
-                        <option value="Grade 4">Grade 4</option>
-                        <option value="Grade 5">Grade 5</option>
-                        <option value="Grade 6">Grade 6</option>
-                        <option value="Grade 7">Grade 7</option>
-                        <option value="Grade 8">Grade 8</option>
-                        <option value="Grade 9">Grade 9</option>
-                        <option value="Grade 10">Grade 10</option>
-                        <option value="Grade 11">Grade 11</option>
-                        <option value="Grade 12">Grade 12</option>
-                      </select>
+                      <h3 className="font-serif text-lg font-bold text-white">{cls.gradeLevel} - Section {cls.sectionName}</h3>
+                      <p className="text-xs text-slate-400 mt-1">Class Advisor: {classTeacher?.name || 'Unassigned'} | Room: {cls.roomNo}</p>
                     </div>
-
-                    <div className="grid grid-cols-2 gap-4">
-                      <div>
-                        <label className="block text-slate-400 text-xs font-mono font-bold uppercase tracking-wider mb-1.5">Section Name *</label>
-                        <input
-                          type="text"
-                          required
-                          value={classForm.sectionName}
-                          onChange={(e) => setClassForm({ ...classForm, sectionName: e.target.value })}
-                          placeholder="e.g. A, B, Alpha"
-                          className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-gold-400"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-slate-400 text-xs font-mono font-bold uppercase tracking-wider mb-1.5">Room Number *</label>
-                        <input
-                          type="text"
-                          required
-                          value={classForm.roomNo}
-                          onChange={(e) => setClassForm({ ...classForm, roomNo: e.target.value })}
-                          placeholder="e.g. Room 402"
-                          className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-gold-400"
-                        />
-                      </div>
+                    <div className="flex items-center gap-3">
+                      <span className="text-[11px] font-bold font-mono text-gold-400 bg-gold-400/10 border border-gold-400/20 px-2 py-0.5 rounded-full">
+                        {classStudentsCount} / {cls.capacity} Enrolled
+                      </span>
+                      {isExpanded ? <ChevronUp className="h-4.5 w-4.5 text-slate-400" /> : <ChevronDown className="h-4.5 w-4.5 text-slate-400" />}
                     </div>
+                  </div>
 
-                    <div className="grid grid-cols-2 gap-4">
-                      <div>
-                        <label className="block text-slate-400 text-xs font-mono font-bold uppercase tracking-wider mb-1.5">Advisor Teacher</label>
-                        <select
-                          value={classForm.classTeacherId}
-                          onChange={(e) => setClassForm({ ...classForm, classTeacherId: e.target.value })}
-                          className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-gold-400 cursor-pointer"
-                        >
-                          <option value="">Unassigned</option>
-                          {teachers.map(t => (
-                            <option key={t.id} value={t.id}>{t.name}</option>
+                  {/* Expanded list of enrolled student lines */}
+                  {isExpanded && (
+                    <div className="bg-navy-900/40 p-4 border-t border-navy-600/60 space-y-2">
+                      <span className="text-[10px] text-slate-400 font-mono tracking-wider uppercase block">Registered Class Student Roster</span>
+                      <div className="divide-y divide-navy-600/20">
+                        {students
+                          .filter(s => cls.studentIds.includes(s.id))
+                          .map(s => (
+                            <div key={s.id} className="py-2.5 flex items-center justify-between text-xs text-slate-200">
+                              <span className="font-medium">{s.name}</span>
+                              <span className="font-mono text-slate-400">{s.admissionNo}</span>
+                            </div>
                           ))}
-                        </select>
-                      </div>
-                      <div>
-                        <label className="block text-slate-400 text-xs font-mono font-bold uppercase tracking-wider mb-1.5">Capacity Limit</label>
-                        <input
-                          type="number"
-                          min="1"
-                          max="200"
-                          value={classForm.capacity}
-                          onChange={(e) => setClassForm({ ...classForm, capacity: Number(e.target.value) || 30 })}
-                          className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-gold-400"
-                        />
+                        {classStudentsCount === 0 && (
+                          <p className="text-xs text-slate-400 py-3 text-center">No students registered in this division.</p>
+                        )}
                       </div>
                     </div>
-
-                    <div className="flex items-center justify-end gap-3 pt-4 border-t border-navy-600/60">
-                      <button
-                        type="button"
-                        onClick={() => setIsAddClassOpen(false)}
-                        className="px-4 py-2 bg-navy-800 hover:bg-navy-950 text-slate-300 rounded-xl text-xs font-semibold cursor-pointer transition border border-navy-600"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="submit"
-                        className="px-4 py-2 bg-gold-400 text-navy-950 hover:bg-gold-500 rounded-xl text-xs font-bold cursor-pointer transition shadow-md shadow-gold-400/10"
-                      >
-                        Create Division
-                      </button>
-                    </div>
-                  </form>
+                  )}
                 </div>
-              </div>
-            )}
+              );
+            })}
           </div>
         )}
 
@@ -1277,46 +1014,10 @@ export default function AcademicsModule({
                         onChange={(e) => setAttendanceDate(e.target.value)}
                         className="bg-navy-950 border border-navy-600 rounded-xl px-3 py-1 text-xs text-white font-mono"
                       />
-                      {attendanceDate !== (() => {
-                        const today = new Date();
-                        const year = today.getFullYear();
-                        const month = String(today.getMonth() + 1).padStart(2, '0');
-                        const day = String(today.getDate()).padStart(2, '0');
-                        return `${year}-${month}-${day}`;
-                      })() && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const today = new Date();
-                            const year = today.getFullYear();
-                            const month = String(today.getMonth() + 1).padStart(2, '0');
-                            const day = String(today.getDate()).padStart(2, '0');
-                            setAttendanceDate(`${year}-${month}-${day}`);
-                          }}
-                          className="px-2 py-1 bg-gold-400/10 hover:bg-gold-400/20 text-gold-400 border border-gold-400/20 text-[10px] rounded font-bold font-mono transition cursor-pointer"
-                          title="Reset to today's date"
-                        >
-                          Today
-                        </button>
-                      )}
                     </div>
                   </div>
 
                   <div className="flex gap-2 w-full sm:w-auto justify-end">
-                    <button
-                      onClick={() => setIsAddingStudent(!isAddingStudent)}
-                      className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-md ${
-                        isAddingStudent ? 'bg-red-500 text-white shadow-red-500/10' : 'bg-gold-400 hover:bg-gold-500 text-navy-950 shadow-gold-400/10'
-                      }`}
-                    >
-                      {isAddingStudent ? (
-                        <>✕ Close Panel</>
-                      ) : (
-                        <>
-                          <Plus className="h-3.5 w-3.5" /> Add Student
-                        </>
-                      )}
-                    </button>
                     <button
                       onClick={handleBulkMarkPresent}
                       className="px-3.5 py-1.5 bg-navy-900 border border-navy-600 rounded-xl text-xs text-white hover:bg-navy-950 flex items-center gap-1 font-semibold cursor-pointer"
@@ -1328,127 +1029,6 @@ export default function AcademicsModule({
                     </button>
                   </div>
                 </div>
-
-                {/* Success/Error Alerts */}
-                {attendanceSuccessMsg && (
-                  <div className="bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 rounded-xl p-3.5 text-xs flex items-center justify-between gap-3 animate-fade-in shadow-lg shadow-emerald-500/5">
-                    <div className="flex items-center gap-2">
-                      <span className="text-base">✅</span>
-                      <p className="font-medium">{attendanceSuccessMsg}</p>
-                    </div>
-                    <button onClick={() => setAttendanceSuccessMsg(null)} className="text-emerald-400 hover:text-white font-bold cursor-pointer">
-                      Dismiss
-                    </button>
-                  </div>
-                )}
-                {attendanceError && (
-                  <div className="bg-red-500/15 border border-red-500/30 text-red-300 rounded-xl p-3.5 text-xs flex items-center justify-between gap-3 animate-fade-in shadow-lg shadow-red-500/5">
-                    <div className="flex items-center gap-2">
-                      <span className="text-base">⚠️</span>
-                      <p className="font-medium">{attendanceError}</p>
-                    </div>
-                    <button onClick={() => setAttendanceError(null)} className="text-red-400 hover:text-white font-bold cursor-pointer">
-                      Dismiss
-                    </button>
-                  </div>
-                )}
-
-                {/* Add Student Input Form Panel */}
-                {isAddingStudent && (
-                  <form onSubmit={handleAddStudentToRegister} className="bg-navy-900/80 border border-gold-400/20 rounded-2xl p-5 space-y-4 animate-fade-in shadow-lg">
-                    <div className="flex items-center justify-between border-b border-navy-800 pb-2">
-                      <div>
-                        <h4 className="text-sm font-bold text-white flex items-center gap-1.5">
-                          <Plus className="h-4 w-4 text-gold-400" /> Add Student to Attendance Register
-                        </h4>
-                        <p className="text-[11px] text-slate-400">Add a new student to this class section and record their attendance status immediately.</p>
-                      </div>
-                      <span className="text-[10px] font-mono text-gold-400 bg-gold-400/10 px-2 py-0.5 rounded border border-gold-400/25">
-                        {getSelectedClass()?.gradeLevel} - {getSelectedClass()?.sectionName}
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                      {/* Student Name */}
-                      <div className="space-y-1.5">
-                        <label className="block text-xs font-semibold text-slate-300">Student Name <span className="text-red-400">*</span></label>
-                        <input
-                          type="text"
-                          required
-                          value={newStudentName}
-                          onChange={(e) => setNewStudentName(e.target.value)}
-                          placeholder="e.g. Harry Potter"
-                          className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-gold-400"
-                        />
-                      </div>
-
-                      {/* Admission Number */}
-                      <div className="space-y-1.5">
-                        <label className="block text-xs font-semibold text-slate-300">Admission No</label>
-                        <input
-                          type="text"
-                          value={newStudentAdmissionNo}
-                          onChange={(e) => setNewStudentAdmissionNo(e.target.value)}
-                          placeholder="e.g. ADM882103 (or auto-generate)"
-                          className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-gold-400"
-                        />
-                      </div>
-
-                      {/* Attendance Status */}
-                      <div className="space-y-1.5">
-                        <label className="block text-xs font-semibold text-slate-300">Initial Attendance Status</label>
-                        <div className="grid grid-cols-4 gap-1">
-                          {(['Present', 'Absent', 'Late', 'Excused'] as const).map(st => (
-                            <button
-                              key={st}
-                              type="button"
-                              onClick={() => setNewStudentStatus(st)}
-                              className={`py-2 rounded-lg text-[10px] font-bold font-mono transition cursor-pointer text-center ${
-                                newStudentStatus === st
-                                  ? st === 'Present' ? 'bg-emerald-400 text-navy-950' :
-                                    st === 'Absent' ? 'bg-red-500 text-white' :
-                                    st === 'Late' ? 'bg-amber-400 text-navy-950' :
-                                    'bg-blue-400 text-white'
-                                  : 'bg-navy-950 text-slate-400 hover:text-white border border-navy-600/60'
-                              }`}
-                            >
-                              {st}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex justify-end gap-2.5 pt-2 border-t border-navy-800">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsAddingStudent(false);
-                          setAttendanceError(null);
-                        }}
-                        className="px-4 py-2 rounded-xl text-xs font-bold text-slate-400 hover:text-white bg-navy-950 border border-navy-700/60 transition cursor-pointer"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="submit"
-                        disabled={isSubmittingStudent}
-                        className="px-4 py-2 bg-gold-400 hover:bg-gold-500 disabled:bg-gold-400/40 disabled:text-navy-950/60 text-navy-950 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer font-sans"
-                      >
-                        {isSubmittingStudent ? (
-                          <>
-                            <span className="inline-block animate-spin rounded-full h-3 w-3 border-2 border-navy-950 border-t-transparent"></span>
-                            Saving...
-                          </>
-                        ) : (
-                          <>
-                            <Check className="h-3.5 w-3.5" /> Save Student
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  </form>
-                )}
 
                 {/* List of enrolled students attendance markers */}
                 <div className="bg-navy-950 rounded-2xl border border-navy-600/40 overflow-hidden">

@@ -1,8 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { onAuthStateChanged, signInAnonymously } from 'firebase/auth';
-import { auth } from './lib/firebase';
-import { initialSchoolProfile, initialStudents, initialTeachers, initialClasses, initialGuardians, initialInvoices, initialAnnouncements, initialMessages, initialAuditLogs, initialCalendarItems } from './data/seedData';
-import { SchoolProfile as SchoolProfileType, Student, Teacher, ClassSection, Guardian, FeeInvoice, Announcement, SecureMessage, AuditLog, CustomSection, CalendarItem } from './types';
+import { initialSchoolProfile, initialStudents, initialTeachers, initialClasses, initialGuardians, initialInvoices, initialAnnouncements, initialMessages, initialAuditLogs } from './data/seedData';
+import { SchoolProfile as SchoolProfileType, Student, Teacher, ClassSection, Guardian, FeeInvoice, Announcement, SecureMessage, AuditLog, CustomSection } from './types';
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
 import MetricCards from './components/MetricCards';
@@ -15,9 +13,7 @@ import CommunicationModule from './components/CommunicationModule';
 import SystemModule from './components/SystemModule';
 import SchoolProfile from './components/SchoolProfile';
 import SubscriptionModule from './components/SubscriptionModule';
-import ReportsModule from './components/ReportsModule';
 import GeminiChatbot from './components/GeminiChatbot';
-import CalendarModule from './components/CalendarModule';
 import { 
   seedFirestoreIfEmpty, 
   subscribeSchoolProfile, 
@@ -41,7 +37,6 @@ export default function App() {
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>(initialAuditLogs);
   const [customSections, setCustomSections] = useState<CustomSection[]>([]);
   const [timetableSlots, setTimetableSlots] = useState<any[]>([]);
-  const [calendarItems, setCalendarItems] = useState<CalendarItem[]>(initialCalendarItems);
   const [isSubscribed, setIsSubscribed] = useState<boolean>(() => {
     const savedLocal = localStorage.getItem('edu_local_user');
     if (savedLocal) {
@@ -57,15 +52,6 @@ export default function App() {
 
   const [trialDaysRemaining, setTrialDaysRemaining] = useState<number>(7);
   const [isTrialExpired, setIsTrialExpired] = useState<boolean>(false);
-
-  // Global System Date configuration state (defaults to today's local date)
-  const [systemDate, setSystemDate] = useState<string>(() => {
-    const today = new Date();
-    const year = today.getFullYear();
-    const month = String(today.getMonth() + 1).padStart(2, '0');
-    const day = String(today.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
-  });
 
   // Layout perspective routing and user role switcher
   const [currentModule, setCurrentModule] = useState<string>('dashboard');
@@ -92,84 +78,40 @@ export default function App() {
 
   // Real-time Cloud Sync with Firebase Firestore
   useEffect(() => {
-    let unsubs: (() => void)[] = [];
-    let isMounted = true;
+    async function initFirebaseSync() {
+      // Seed default collections if empty in Cloud Firestore
+      await seedFirestoreIfEmpty();
 
-    const unsubscribeAuth = onAuthStateChanged(auth, async (user) => {
-      if (!isMounted) return;
-
-      if (!user) {
-        // Automatically sign in anonymously to allow Firestore read/write
-        try {
-          await signInAnonymously(auth);
-        } catch (err) {
-          console.error("Anonymous authentication failed:", err);
-        }
-        return; // This will trigger onAuthStateChanged again with the new user
-      }
-
-      // Once we have an authenticated user (anonymous or registered), perform sync!
-      try {
-        // Seed default collections if empty in Cloud Firestore
-        await seedFirestoreIfEmpty();
-
-        if (!isMounted) return;
-
-        // Listen for real-time cloud mutations
-        const unsubProfile = subscribeSchoolProfile(setSchoolProfile);
-        const unsubStudents = subscribeCollection<Student>('students', setStudents);
-        const unsubTeachers = subscribeCollection<Teacher>('teachers', setTeachers);
-        const unsubClasses = subscribeCollection<ClassSection>('classes', setClasses);
-        const unsubGuardians = subscribeCollection<Guardian>('guardians', setGuardians);
-        const unsubInvoices = subscribeCollection<FeeInvoice>('invoices', setInvoices);
-        const unsubAnnouncements = subscribeCollection<Announcement>('announcements', setAnnouncements);
-        const unsubMessages = subscribeCollection<SecureMessage>('messages', setMessages);
-        const unsubCustomSections = subscribeCollection<CustomSection>('custom_sections', setCustomSections);
-        const unsubTimetable = subscribeCollection<any>('timetable_slots', setTimetableSlots);
-        const unsubCalendarItems = subscribeCollection<CalendarItem>('calendar_items', setCalendarItems);
-        const unsubAuditLogs = subscribeCollection<AuditLog>('auditLogs', (logs) => {
-          setAuditLogs(logs.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()));
-        });
-
-        // Clean up previous subscriptions if any
-        unsubs.forEach(unsub => {
-          try {
-            unsub();
-          } catch (e) {
-            console.error("Error cleaning up subscription:", e);
-          }
-        });
-
-        unsubs = [
-          unsubProfile,
-          unsubStudents,
-          unsubTeachers,
-          unsubClasses,
-          unsubGuardians,
-          unsubInvoices,
-          unsubAnnouncements,
-          unsubMessages,
-          unsubCustomSections,
-          unsubTimetable,
-          unsubCalendarItems,
-          unsubAuditLogs
-        ];
-      } catch (err) {
-        console.error("Error initializing sync after auth:", err);
-      }
-    });
-
-    return () => {
-      isMounted = false;
-      unsubscribeAuth();
-      unsubs.forEach(unsub => {
-        try {
-          unsub();
-        } catch (e) {
-          console.error("Error during final cleanup:", e);
-        }
+      // Listen for real-time cloud mutations
+      const unsubProfile = subscribeSchoolProfile(setSchoolProfile);
+      const unsubStudents = subscribeCollection<Student>('students', setStudents);
+      const unsubTeachers = subscribeCollection<Teacher>('teachers', setTeachers);
+      const unsubClasses = subscribeCollection<ClassSection>('classes', setClasses);
+      const unsubGuardians = subscribeCollection<Guardian>('guardians', setGuardians);
+      const unsubInvoices = subscribeCollection<FeeInvoice>('invoices', setInvoices);
+      const unsubAnnouncements = subscribeCollection<Announcement>('announcements', setAnnouncements);
+      const unsubMessages = subscribeCollection<SecureMessage>('messages', setMessages);
+      const unsubCustomSections = subscribeCollection<CustomSection>('custom_sections', setCustomSections);
+      const unsubTimetable = subscribeCollection<any>('timetable_slots', setTimetableSlots);
+      const unsubAuditLogs = subscribeCollection<AuditLog>('auditLogs', (logs) => {
+        setAuditLogs(logs.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()));
       });
-    };
+
+      return () => {
+        unsubProfile();
+        unsubStudents();
+        unsubTeachers();
+        unsubClasses();
+        unsubGuardians();
+        unsubInvoices();
+        unsubAnnouncements();
+        unsubMessages();
+        unsubCustomSections();
+        unsubTimetable();
+        unsubAuditLogs();
+      };
+    }
+    initFirebaseSync();
   }, []);
 
   // Sync trial duration with localStorage simulation
@@ -183,7 +125,7 @@ export default function App() {
         localStorage.setItem('edu_trial_start', trialStart);
       }
       const start = new Date(trialStart);
-      const now = systemDate ? new Date(systemDate + 'T12:00:00') : new Date();
+      const now = new Date();
       const diffTime = now.getTime() - start.getTime();
       const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
       const remaining = Math.max(0, 7 - diffDays);
@@ -194,14 +136,7 @@ export default function App() {
     calculateTrial();
     const interval = setInterval(calculateTrial, 1500);
     return () => clearInterval(interval);
-  }, [systemDate]);
-
-  // Enforce access lockout: redirect immediately to subscription module upon trial expiration
-  useEffect(() => {
-    if (isTrialExpired && !isSubscribed && currentModule !== 'subscription') {
-      setCurrentModule('subscription');
-    }
-  }, [isTrialExpired, isSubscribed, currentModule]);
+  }, []);
 
   // Custom Sections Handlers (persisted in Firestore)
   const handleAddCustomSection = async (section: Omit<CustomSection, 'id' | 'createdAt'>) => {
@@ -350,81 +285,6 @@ export default function App() {
     await addAuditLog('DELETE', 'Class Division', id);
   };
 
-  // Mutators: Calendar Items
-  const handleAddCalendarItem = async (newI: Omit<CalendarItem, 'id'>) => {
-    const nextId = `cal-${Date.now()}`;
-    const itemWithId: CalendarItem = {
-      ...newI,
-      id: nextId
-    };
-    await addOrUpdateDocument('calendar_items', nextId, itemWithId);
-    await addAuditLog('CREATE', 'Calendar Item', nextId);
-  };
-
-  const handleUpdateCalendarItem = async (updated: CalendarItem) => {
-    await addOrUpdateDocument('calendar_items', updated.id, updated);
-    await addAuditLog('UPDATE', 'Calendar Item', updated.id);
-  };
-
-  const handleDeleteCalendarItem = async (id: string) => {
-    await deleteDocument('calendar_items', id);
-    await addAuditLog('DELETE', 'Calendar Item', id);
-  };
-
-  const handleAddStudentToClass = async (studentName: string, admissionNo: string, classId: string, initialStatus: 'Present' | 'Absent' | 'Late' | 'Excused'): Promise<string> => {
-    const nextId = `stud-${Date.now()}`;
-    const targetClass = classes.find(c => c.id === classId);
-    const studentWithMeta: Student = {
-      id: nextId,
-      userId: `user-${Date.now()}`,
-      name: studentName,
-      email: `${studentName.toLowerCase().replace(/\s+/g, '')}@mail.com`,
-      phone: '+1 (555) 010-0000',
-      admissionNo: admissionNo || `ADM${Math.floor(100000 + Math.random() * 900000)}`,
-      gradeLevel: targetClass?.gradeLevel || 'Grade 12',
-      section: targetClass?.sectionName || 'A',
-      dob: '2010-01-01',
-      enrollDate: new Date().toISOString().split('T')[0],
-      status: 'Active',
-      photoUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=150&auto=format&fit=crop',
-      guardianIds: [`guard-${nextId}`],
-      documents: [],
-      attendanceRate: initialStatus === 'Present' ? 100.0 : initialStatus === 'Absent' ? 0.0 : 95.0,
-      feeStatus: 'Paid',
-      points: 100,
-      badges: []
-    };
-
-    // 1. Create student document in Firestore
-    await addOrUpdateDocument('students', nextId, studentWithMeta);
-
-    // 2. Create matching guardian (mock)
-    const newGuardian: Guardian = {
-      id: `guard-${nextId}`,
-      userId: `user-guard-${Date.now()}`,
-      name: `Parent of ${studentName}`,
-      email: `parent-${nextId}@mail.com`,
-      phone: '+1 (555) 010-0001',
-      relationship: 'Parent',
-      contactInfo: 'Primary Residence Address',
-      studentIds: [nextId],
-      emergencyContact: true
-    };
-    await addOrUpdateDocument('guardians', `guard-${nextId}`, newGuardian);
-
-    // 3. Update ClassSection document's studentIds
-    if (targetClass) {
-      const updatedClass = {
-        ...targetClass,
-        studentIds: [...targetClass.studentIds, nextId]
-      };
-      await addOrUpdateDocument('classes', classId, updatedClass);
-    }
-
-    await addAuditLog('CREATE', `Student register registration for ${studentName}`, nextId);
-    return nextId;
-  };
-
   const handleAddTimetableSlot = async (newSlot: any) => {
     const nextId = newSlot.id || `slot-${Date.now()}`;
     const slotWithId = { ...newSlot, id: nextId };
@@ -532,7 +392,6 @@ export default function App() {
         currentModule={currentModule}
         setCurrentModule={setCurrentModule}
         userRole={userRole}
-        isBlocked={isTrialExpired && !isSubscribed}
       />
 
       {/* 2. Main content area offset by sidebar width (60rem/15rem/240px) */}
@@ -545,10 +404,6 @@ export default function App() {
           onSearch={(q) => setGlobalSearchQuery(q)}
           isSubscribed={isSubscribed}
           setIsSubscribed={setIsSubscribed}
-          systemDate={systemDate}
-          onUpdateSystemDate={setSystemDate}
-          trialDaysRemaining={trialDaysRemaining}
-          isTrialExpired={isTrialExpired}
         />
 
         {/* Scrollable primary workshop panel content viewport */}
@@ -714,9 +569,6 @@ export default function App() {
               onDeleteTimetableSlot={handleDeleteTimetableSlot}
               onAddAnnouncement={handleAddAnnouncement}
               onSendMessage={handleSendMessage}
-              systemDate={systemDate}
-              onAddStudentToClass={handleAddStudentToClass}
-              currentModule={currentModule}
             />
           )}
 
@@ -740,21 +592,48 @@ export default function App() {
               students={students}
               teachers={teachers}
               guardians={guardians}
-              currentModule={currentModule}
             />
           )}
 
           {currentModule === 'calendar' && (
-            <CalendarModule
-              calendarItems={calendarItems}
-              classes={classes}
-              gradeLevels={schoolProfile.gradeLevels || []}
-              onAddCalendarItem={handleAddCalendarItem}
-              onUpdateCalendarItem={handleUpdateCalendarItem}
-              onDeleteCalendarItem={handleDeleteCalendarItem}
-              userRole={userRole}
-              isSubscribed={isSubscribed}
-            />
+            <div className="bg-navy-800 border border-navy-600 rounded-2xl p-6 space-y-4">
+              <h3 className="font-serif text-lg font-bold text-white">Academic Calendar & Scheduling Registry</h3>
+              <p className="text-xs text-slate-300">
+                View of scheduled exams, athletics sports events, public holidays, and PTA assemblies.
+              </p>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {schoolProfile.events.map(event => (
+                  <div key={event.id} className="p-4 bg-navy-900 rounded-xl border border-navy-600/40 flex items-start gap-4">
+                    <div className="p-2 bg-gold-400/10 text-gold-400 rounded-lg text-center font-mono w-14">
+                      <span className="text-[10px] block font-bold uppercase">{new Date(event.date).toLocaleDateString([], { month: 'short' })}</span>
+                      <span className="text-lg font-bold">{new Date(event.date).getDate()}</span>
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <h4 className="font-serif font-bold text-white text-sm">{event.title}</h4>
+                      <p className="text-xs text-slate-400 mt-1">Location: {event.location} | Time: {event.startTime} - {event.endTime}</p>
+                      
+                      <div className="flex flex-wrap items-center gap-2 mt-3 pt-2.5 border-t border-navy-800">
+                        <span className="inline-block text-[9px] font-bold uppercase px-2 py-0.5 rounded-full bg-navy-700 text-slate-300 border border-navy-600">
+                          {event.category} Event
+                        </span>
+                        
+                        {/* 30-min alert toggle switch */}
+                        <label className="flex items-center gap-1.5 cursor-pointer text-[10px] text-slate-400 hover:text-white select-none">
+                          <input
+                            type="checkbox"
+                            checked={!!eventAlerts[event.id]}
+                            onChange={() => handleToggleEventAlert(event.id)}
+                            className="sr-only peer"
+                          />
+                          <div className="relative w-7 h-4 bg-navy-950 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-slate-400 peer-checked:after:bg-navy-950 after:border-slate-300 after:border after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-gold-400"></div>
+                          <span className="font-mono font-medium">{eventAlerts[event.id] ? '🔔 30m Alert On' : '🔕 Alert Off'}</span>
+                        </label>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
           )}
 
           {currentModule === 'settings' && (
@@ -762,13 +641,6 @@ export default function App() {
               auditLogs={auditLogs}
               onRollover={handleSystemRollover}
               onClearLogs={handleClearLogs}
-            />
-          )}
-
-          {currentModule === 'reports' && (
-            <ReportsModule
-              students={students}
-              academicYear={schoolProfile.academicYear}
             />
           )}
 
@@ -780,23 +652,6 @@ export default function App() {
               isSubscribed={isSubscribed}
               setIsSubscribed={setIsSubscribed}
               userRole={userRole}
-              trialDaysRemaining={trialDaysRemaining}
-              isTrialExpired={isTrialExpired}
-              systemDate={systemDate}
-              onAdjustTrial={(daysAgo) => {
-                const adjustedDate = new Date();
-                adjustedDate.setDate(adjustedDate.getDate() - daysAgo);
-                localStorage.setItem('edu_trial_start', adjustedDate.toISOString());
-                
-                // Force state recalculation in App
-                const start = adjustedDate;
-                const now = systemDate ? new Date(systemDate + 'T12:00:00') : new Date();
-                const diffTime = now.getTime() - start.getTime();
-                const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
-                const remaining = Math.max(0, 7 - diffDays);
-                setTrialDaysRemaining(remaining);
-                setIsTrialExpired(remaining <= 0);
-              }}
             />
           )}
 

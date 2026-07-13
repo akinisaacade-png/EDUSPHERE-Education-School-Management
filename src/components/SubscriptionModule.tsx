@@ -1,9 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import { loadStripe } from '@stripe/stripe-js';
-
-// Initialize Stripe outside the render lifecycle to prevent re-instantiation
-const stripePromise = loadStripe((import.meta as any).env.VITE_STRIPE_PUBLISHABLE_KEY || 'pk_live_Y8I4kIWBXPdQIfZ2tthPIFwV00DlqCjZva');
-
 import { 
   Sparkles, 
   CreditCard, 
@@ -22,7 +17,6 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { auth, db } from '../lib/firebase';
-import SubscriptionBilling from './SubscriptionBilling';
 import { 
   createUserWithEmailAndPassword, 
   signInWithEmailAndPassword, 
@@ -38,20 +32,12 @@ interface SubscriptionModuleProps {
   isSubscribed: boolean;
   setIsSubscribed: (sub: boolean) => void;
   userRole?: string;
-  trialDaysRemaining?: number;
-  isTrialExpired?: boolean;
-  onAdjustTrial?: (daysAgo: number) => void;
-  systemDate?: string;
 }
 
 export default function SubscriptionModule({ 
   isSubscribed, 
   setIsSubscribed,
-  userRole = 'Admin',
-  trialDaysRemaining: propTrialDaysRemaining,
-  isTrialExpired: propIsTrialExpired,
-  onAdjustTrial,
-  systemDate
+  userRole = 'Admin'
 }: SubscriptionModuleProps) {
   // Authentication Form States
   const [isSignUp, setIsSignUp] = useState(false);
@@ -79,16 +65,6 @@ export default function SubscriptionModule({
   const [trialDaysRemaining, setTrialDaysRemaining] = useState<number>(7);
   const [isTrialExpired, setIsTrialExpired] = useState<boolean>(false);
 
-  // Sync trial state with props if provided
-  useEffect(() => {
-    if (propTrialDaysRemaining !== undefined) {
-      setTrialDaysRemaining(propTrialDaysRemaining);
-    }
-    if (propIsTrialExpired !== undefined) {
-      setIsTrialExpired(propIsTrialExpired);
-    }
-  }, [propTrialDaysRemaining, propIsTrialExpired]);
-
   // Checkout modal state
   const [showCheckout, setShowCheckout] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState<'monthly' | 'yearly' | null>(null);
@@ -97,12 +73,27 @@ export default function SubscriptionModule({
   const [cardCvc, setCardCvc] = useState('');
   const [cardName, setCardName] = useState('');
   const [paymentProcessing, setPaymentProcessing] = useState(false);
+  const [realPaymentLoading, setRealPaymentLoading] = useState(false);
 
   // Load user profile and trial details from Firebase or LocalStorage
   useEffect(() => {
+    // Check URL parameters for Stripe payment feedback
+    const urlParams = new URLSearchParams(window.location.search);
+    const paymentStatus = urlParams.get('payment');
+    if (paymentStatus === 'success') {
+      setSuccessMessage('Thank you! Your production Stripe subscription was completed successfully! Your premium dashboard access is now fully authorized.');
+      setIsSubscribed(true);
+      
+      // Clean up URL parameters from browser address bar
+      window.history.replaceState({}, document.title, window.location.pathname);
+    } else if (paymentStatus === 'cancelled') {
+      setError('Stripe payment was cancelled. Feel free to upgrade whenever you are ready.');
+      window.history.replaceState({}, document.title, window.location.pathname);
+    }
+
     // 1. Listen to real Firebase Auth
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      if (user && !user.isAnonymous) {
+      if (user) {
         setCurrentUser(user);
         setError(null);
         // Sync custom subscription data from Firestore
@@ -160,61 +151,6 @@ export default function SubscriptionModule({
     const savedLocal = localStorage.getItem('edu_local_user');
     if (savedLocal) {
       setLocalUser(JSON.parse(savedLocal));
-    }
-
-    // 4. Verify Stripe Session ID if returned from checkout redirect
-    const params = new URLSearchParams(window.location.search);
-    const sessionId = params.get('session_id');
-    const plan = params.get('plan') as 'monthly' | 'yearly' | null;
-    if (sessionId) {
-      setLoading(true);
-      const backendBaseUrl = (import.meta as any).env.VITE_API_BACKEND_URL ? (import.meta as any).env.VITE_API_BACKEND_URL.replace(/\/$/, '') : '';
-      fetch(`${backendBaseUrl}/api/stripe/checkout-session?sessionId=${sessionId}&plan=${plan || 'monthly'}`)
-        .then(res => res.json())
-        .then(async (data) => {
-          if (data.status === 'complete' || data.payment_status === 'paid') {
-            setIsSubscribed(true);
-            const activePlan = plan || data.metadata?.planType || 'monthly';
-            setSelectedPlan(activePlan);
-            
-            // Clean up query string from address bar elegantly
-            const newUrl = window.location.pathname;
-            window.history.replaceState({}, document.title, newUrl);
-
-            setSuccessMessage(`Payment confirmed! Thank you for activating your ${activePlan === 'yearly' ? 'Yearly' : 'Monthly'} Subscription.`);
-
-            // Also update local/cloud databases if user is present
-            const currentUser = auth.currentUser;
-            if (currentUser) {
-              try {
-                await updateDoc(doc(db, 'users', currentUser.uid), {
-                  isSubscribed: true,
-                  subscriptionPlan: activePlan,
-                  subscribedAt: new Date().toISOString()
-                });
-              } catch (e) {
-                console.log("Error updating user document", e);
-              }
-            }
-
-            const savedLocalUser = localStorage.getItem('edu_local_user');
-            if (savedLocalUser) {
-              const parsed = JSON.parse(savedLocalUser);
-              parsed.subscribed = true;
-              localStorage.setItem('edu_local_user', JSON.stringify(parsed));
-              setLocalUser(parsed);
-            }
-          } else {
-            setError(`Subscription verification in progress or incomplete: status is ${data.status}.`);
-          }
-        })
-        .catch(err => {
-          console.error("Stripe validation error:", err);
-          setError("Failed to verify Stripe checkout session status.");
-        })
-        .finally(() => {
-          setLoading(false);
-        });
     }
 
     return () => unsubscribe();
@@ -400,11 +336,6 @@ export default function SubscriptionModule({
 
   // Adjust Trial start date to test expired vs active trials
   const handleAdjustTrial = (daysAgo: number) => {
-    if (onAdjustTrial) {
-      onAdjustTrial(daysAgo);
-      setSuccessMessage(`Trial adjusted to start ${daysAgo} days ago.`);
-      return;
-    }
     const adjustedDate = new Date();
     adjustedDate.setDate(adjustedDate.getDate() - daysAgo);
     localStorage.setItem('edu_trial_start', adjustedDate.toISOString());
@@ -417,56 +348,51 @@ export default function SubscriptionModule({
   };
 
   // Trigger Checkout Modal
-  const initiateCheckout = async (plan: 'monthly' | 'yearly') => {
+  const initiateCheckout = (plan: 'monthly' | 'yearly') => {
     setSelectedPlan(plan);
-    setLoading(true);
+    setShowCheckout(true);
     setError(null);
-    setSuccessMessage(null);
+    // Autofill with mock details
+    setCardName(currentUser?.displayName || localUser?.name || 'Academic Administrator');
+    setCardNumber('4111 2222 3333 4444');
+    setCardExpiry('12/29');
+    setCardCvc('123');
+  };
 
+  // Handle Production Stripe Checkout session redirection
+  const handleRealStripeCheckout = async () => {
+    setRealPaymentLoading(true);
+    setError(null);
     try {
-      const backendBaseUrl = (import.meta as any).env.VITE_API_BACKEND_URL ? (import.meta as any).env.VITE_API_BACKEND_URL.replace(/\/$/, '') : '';
-      const response = await fetch(`${backendBaseUrl}/api/checkout/create-session`, {
+      const apiBase = (import.meta as any).env.VITE_API_URL || '';
+      const response = await fetch(`${apiBase}/api/v1/stripe/create-checkout-session`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          planType: plan,
-          userEmail: currentUser?.email || localUser?.email || '',
-          userId: currentUser?.uid || 'local-demo-user',
+          planType: selectedPlan,
+          userEmail: currentUser?.email || 'billing@edusphere.edu',
+          userId: currentUser?.uid || ''
         }),
       });
 
       const data = await response.json();
       if (!response.ok) {
-        throw new Error(data.error || 'Failed to initialize payment gateway.');
+        throw new Error(data.error || 'Failed to initiate Stripe Checkout session.');
       }
 
-      if (data.simulated) {
-        // Fallback to the beautiful simulated modal because Stripe keys are not yet configured in env secrets
-        setShowCheckout(true);
-        // Autofill with mock details
-        setCardName(currentUser?.displayName || localUser?.name || 'Academic Administrator');
-        setCardNumber('4111 2222 3333 4444');
-        setCardExpiry('12/29');
-        setCardCvc('123');
-      } else if (data.url) {
-        // Redirect user to Stripe Checkout!
-        window.location.href = data.url;
-      } else if (data.id) {
-        // Fallback: use Session ID if direct URL redirection isn't configured
-        const stripe = await stripePromise;
-        if (stripe) {
-          await (stripe as any).redirectToCheckout({ sessionId: data.id });
-        } else {
-          throw new Error("Could not initialize Stripe SDK.");
-        }
+      if (data.id) {
+        // Redirect browser to secure, real Stripe checkout portal
+        window.location.href = data.id;
+      } else {
+        throw new Error('No checkout URL returned from the server.');
       }
     } catch (err: any) {
-      console.error("Payment initiation error:", err);
-      setError(err.message || "Could not connect to payment gateway.");
+      console.error(err);
+      setError(err.message || 'Failed to initiate Stripe Checkout. Please verify API keys and network connection.');
     } finally {
-      setLoading(false);
+      setRealPaymentLoading(false);
     }
   };
 
@@ -516,10 +442,6 @@ export default function SubscriptionModule({
   };
 
   const activeUser = currentUser || localUser;
-  const billingUser = activeUser ? {
-    id: currentUser?.uid || 'local-demo-user',
-    email: activeUser.email || ''
-  } : null;
 
   return (
     <div className="space-y-6" id="subscription-module-container">
@@ -640,7 +562,106 @@ export default function SubscriptionModule({
           </div>
 
           {/* Pricing Options */}
-          <SubscriptionBilling user={billingUser} />
+          <div className="space-y-4">
+            <h3 className="font-serif text-sm font-bold text-white flex items-center gap-1.5">
+              🚀 Subscription Licenses & Billing Actions
+            </h3>
+            
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              
+              {/* Monthly Plan */}
+              <div className={`p-6 rounded-2xl border transition relative flex flex-col justify-between ${
+                isSubscribed && selectedPlan !== 'yearly'
+                  ? 'bg-gradient-to-b from-navy-900 to-navy-950 border-emerald-500/40'
+                  : 'bg-navy-900/40 border-navy-600/40'
+              }`}>
+                {isSubscribed && selectedPlan !== 'yearly' && (
+                  <span className="absolute top-3 right-3 text-[9px] font-mono font-bold bg-emerald-500/20 text-emerald-400 px-2 py-0.5 rounded border border-emerald-500/30">
+                    CURRENTLY ACTIVE
+                  </span>
+                )}
+                <div>
+                  <h4 className="font-serif font-bold text-white text-base">Monthly Plan</h4>
+                  <p className="text-xs text-slate-400 mt-1">Billed month-to-month, cancel anytime.</p>
+                  
+                  <div className="my-5 flex items-baseline gap-1">
+                    <span className="text-3xl font-serif font-bold text-white">$19.99</span>
+                    <span className="text-xs text-slate-400 font-mono">/ mo</span>
+                  </div>
+
+                  <ul className="space-y-2 mb-6">
+                    {['Full Admin Suite Access', 'Teacher Workload Analytics', 'D3 Attendance Graphs', 'Parent-Teacher Portals'].map((feat, i) => (
+                      <li key={i} className="text-xs text-slate-300 flex items-center gap-2">
+                        <Check className="h-3.5 w-3.5 text-gold-400 shrink-0" />
+                        <span>{feat}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <button
+                  onClick={() => initiateCheckout('monthly')}
+                  className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer ${
+                    isSubscribed && selectedPlan !== 'yearly'
+                      ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30'
+                      : 'bg-gold-400 text-navy-950 hover:bg-gold-500'
+                  }`}
+                >
+                  <CreditCard className="h-4 w-4" />
+                  {isSubscribed && selectedPlan !== 'yearly' ? 'Renew Monthly Subscription' : 'Pay Monthly ($19.99)'}
+                </button>
+              </div>
+
+              {/* Yearly Plan */}
+              <div className={`p-6 rounded-2xl border transition relative flex flex-col justify-between ${
+                isSubscribed && selectedPlan === 'yearly'
+                  ? 'bg-gradient-to-b from-navy-900 to-navy-950 border-emerald-500/40'
+                  : 'bg-gradient-to-b from-navy-900 to-navy-950/70 border-gold-400/30 shadow-md shadow-gold-400/5'
+              }`}>
+                {isSubscribed && selectedPlan === 'yearly' ? (
+                  <span className="absolute top-3 right-3 text-[9px] font-mono font-bold bg-emerald-500/20 text-emerald-400 px-2 py-0.5 rounded border border-emerald-500/30">
+                    CURRENTLY ACTIVE
+                  </span>
+                ) : (
+                  <span className="absolute top-3 right-3 text-[9px] font-mono font-bold bg-gold-400/20 text-gold-300 px-2 py-0.5 rounded border border-gold-400/30">
+                    SAVE 17%
+                  </span>
+                )}
+                
+                <div>
+                  <h4 className="font-serif font-bold text-white text-base">Yearly License</h4>
+                  <p className="text-xs text-slate-400 mt-1">Long-term school stability discount.</p>
+                  
+                  <div className="my-5 flex items-baseline gap-1">
+                    <span className="text-3xl font-serif font-bold text-white">$199.99</span>
+                    <span className="text-xs text-slate-400 font-mono">/ yr</span>
+                  </div>
+
+                  <ul className="space-y-2 mb-6">
+                    {['Includes all Monthly features', 'Priority Support response', 'Unlimited Student records', '2 Free months included'].map((feat, i) => (
+                      <li key={i} className="text-xs text-slate-300 flex items-center gap-2">
+                        <Check className="h-3.5 w-3.5 text-gold-400 shrink-0" />
+                        <span>{feat}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <button
+                  onClick={() => initiateCheckout('yearly')}
+                  className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer ${
+                    isSubscribed && selectedPlan === 'yearly'
+                      ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30'
+                      : 'bg-gold-400 text-navy-950 hover:bg-gold-500 shadow-lg shadow-gold-400/10'
+                  }`}
+                >
+                  <CreditCard className="h-4 w-4" />
+                  {isSubscribed && selectedPlan === 'yearly' ? 'Renew Yearly Subscription' : 'Pay Yearly ($199.99)'}
+                </button>
+              </div>
+
+            </div>
+          </div>
 
         </div>
 
@@ -984,11 +1005,36 @@ export default function SubscriptionModule({
                   </div>
                 </div>
 
-                <div className="pt-3">
+                 <div className="pt-3 space-y-3">
+                  <button
+                    type="button"
+                    onClick={handleRealStripeCheckout}
+                    disabled={realPaymentLoading || paymentProcessing}
+                    className="w-full py-3 bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-indigo-500/20 active:scale-[0.99]"
+                  >
+                    {realPaymentLoading ? (
+                      <>
+                        <RefreshCw className="h-4 w-4 animate-spin" />
+                        Initiating Stripe...
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="h-4 w-4" />
+                        Pay with Real Stripe Checkout
+                      </>
+                    )}
+                  </button>
+
+                  <div className="relative flex py-2 items-center">
+                    <div className="flex-grow border-t border-navy-700"></div>
+                    <span className="flex-shrink mx-4 text-[9px] font-mono text-slate-500 uppercase">Or Sandbox Demo</span>
+                    <div className="flex-grow border-t border-navy-700"></div>
+                  </div>
+
                   <button
                     type="submit"
-                    disabled={paymentProcessing}
-                    className="w-full py-2.5 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer shadow-lg shadow-emerald-500/15"
+                    disabled={paymentProcessing || realPaymentLoading}
+                    className="w-full py-2 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 rounded-xl text-xs font-semibold transition flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     {paymentProcessing ? (
                       <>
@@ -998,7 +1044,7 @@ export default function SubscriptionModule({
                     ) : (
                       <>
                         <ShieldCheck className="h-4 w-4" />
-                        Authorize Secure Payment ({selectedPlan === 'monthly' ? '$19.99' : '$199.99'})
+                        Instant Sandbox Payment (Mock)
                       </>
                     )}
                   </button>

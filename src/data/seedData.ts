@@ -1247,7 +1247,7 @@ export const seedTranscripts: Transcript[] = [
   }
 ];
 
-import { SchoolProfile, Announcement, SecureMessage, Guardian, CalendarItem } from '../types';
+import { SchoolProfile, Announcement, SecureMessage, Guardian } from '../types';
 
 export const initialSchoolProfile: SchoolProfile = {
   ...seedSchool,
@@ -1376,45 +1376,3 @@ export const initialMessages: SecureMessage[] = seedMessages.map((m) => ({
 }));
 
 export const initialAuditLogs = seedAuditLogs;
-
-export const initialCalendarItems: CalendarItem[] = [
-  {
-    id: "cal-1",
-    type: "PTA Assembly",
-    title: "PTA General Assembly Meeting",
-    description: "Welcome address, annual budget review, parent representative elections, and Q&A session.",
-    start: "2026-09-12T18:00",
-    end: "2026-09-12T20:00",
-    location: "School Auditorium",
-    gradeId: "All"
-  },
-  {
-    id: "cal-2",
-    type: "Exam",
-    title: "Mid-Term Examinations Term 1",
-    description: "Mathematics, Sciences, and Humanities mid-term evaluations. Check personal schedules for block assignments.",
-    start: "2026-10-15T08:30",
-    end: "2026-10-15T15:30",
-    location: "Assigned Classrooms",
-    gradeId: "Grade 12",
-    classId: "c-grade12"
-  },
-  {
-    id: "cal-3",
-    type: "Sports Event",
-    title: "Annual Sports Festival",
-    description: "Track & field events, inter-house soccer matches, basketball tournaments, and awards ceremonies.",
-    start: "2026-11-20T09:00",
-    end: "2026-11-20T17:00",
-    location: "Main Sports Stadium"
-  },
-  {
-    id: "cal-4",
-    type: "Public Holiday",
-    title: "Thanksgiving Break",
-    description: "School closed for national Thanksgiving holiday. Dormitories remain open with limited staff.",
-    start: "2026-11-26T00:00",
-    end: "2026-11-26T23:59",
-    location: "Campus Closed"
-  }
-];

@@ -18,8 +18,7 @@ import {
   initialInvoices, 
   initialAnnouncements, 
   initialMessages, 
-  initialAuditLogs,
-  initialCalendarItems
+  initialAuditLogs 
 } from "../data/seedData";
 import { 
   SchoolProfile as SchoolProfileType, 
@@ -31,8 +30,7 @@ import {
   Announcement, 
   SecureMessage, 
   AuditLog,
-  CustomSection,
-  CalendarItem
+  CustomSection
 } from "../types";
 
 const initialCustomSections: CustomSection[] = [
@@ -131,7 +129,6 @@ export async function seedFirestoreIfEmpty() {
       { id: 'slot-7', classSectionId: 'c-grade10', dayOfWeek: 'Tuesday', period: 2, subjectId: 'French I', teacherId: 't-5', room: 'Room 505', startTime: '09:30 AM', endTime: '10:25 AM' }
     ];
     await seedCollection("timetable_slots", initialTimetableSlots);
-    await seedCollection("calendar_items", initialCalendarItems);
 
   } catch (error) {
     console.error("Error seeding Firestore:", error);

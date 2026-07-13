@@ -25,7 +25,6 @@ interface SidebarProps {
   currentModule: string;
   setCurrentModule: (mod: string) => void;
   userRole: 'Admin' | 'Teacher' | 'Parent' | 'Student';
-  isBlocked?: boolean;
 }
 
 interface NavItem {
@@ -40,7 +39,7 @@ interface NavGroup {
   items: NavItem[];
 }
 
-export default function Sidebar({ currentModule, setCurrentModule, userRole, isBlocked = false }: SidebarProps) {
+export default function Sidebar({ currentModule, setCurrentModule, userRole }: SidebarProps) {
   
   // Navigation structure grouping
   const navGroups: NavGroup[] = [
@@ -48,7 +47,7 @@ export default function Sidebar({ currentModule, setCurrentModule, userRole, isB
       title: 'OVERVIEW',
       items: [
         { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, roles: ['Admin', 'Teacher', 'Parent', 'Student'] },
-        { id: 'profile', label: 'School Profile', icon: School, roles: ['Admin', 'Teacher', 'Parent', 'Student'] }
+        { id: 'profile', label: 'School Profile', icon: School, roles: ['Admin', 'Teacher'] }
       ]
     },
     {
@@ -62,7 +61,7 @@ export default function Sidebar({ currentModule, setCurrentModule, userRole, isB
     {
       title: 'ACADEMICS',
       items: [
-        { id: 'classes', label: 'Grades & Classes', icon: FolderTree, roles: ['Admin', 'Teacher', 'Parent', 'Student'] },
+        { id: 'classes', label: 'Grades & Classes', icon: FolderTree, roles: ['Admin', 'Teacher'] },
         { id: 'timetable', label: 'Timetable', icon: CalendarDays, roles: ['Admin', 'Teacher', 'Student', 'Parent'] },
         { id: 'attendance', label: 'Attendance', icon: UserCheck, roles: ['Admin', 'Teacher', 'Student', 'Parent'] },
         { id: 'exams', label: 'Exams & Results', icon: Award, roles: ['Admin', 'Teacher', 'Student', 'Parent'] }
@@ -143,39 +142,26 @@ export default function Sidebar({ currentModule, setCurrentModule, userRole, isB
                 {visibleItems.map((item) => {
                   const IconComponent = item.icon;
                   const isActive = currentModule === item.id;
-                  const isDisabled = isBlocked && item.id !== 'subscription';
 
                   return (
                     <li key={item.id}>
                       <button
-                        onClick={() => !isDisabled && setCurrentModule(item.id)}
-                        disabled={isDisabled}
-                        className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm transition-all ${
-                          isDisabled
-                            ? 'text-slate-600 cursor-not-allowed opacity-50'
-                            : isActive
-                              ? 'bg-gradient-to-r from-navy-800 to-navy-700 border-l-4 border-gold-400 text-white shadow-sm cursor-pointer'
-                              : 'text-slate-400 hover:bg-navy-800/40 hover:text-white cursor-pointer'
+                        onClick={() => setCurrentModule(item.id)}
+                        className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm transition-all cursor-pointer ${
+                          isActive
+                            ? 'bg-gradient-to-r from-navy-800 to-navy-700 border-l-4 border-gold-400 text-white shadow-sm'
+                            : 'text-slate-400 hover:bg-navy-800/40 hover:text-white'
                         }`}
-                        title={isDisabled ? 'License Required: Trial Expired' : undefined}
                       >
                         <div className="flex items-center gap-2.5">
                           <IconComponent 
                             className={`h-4.5 w-4.5 transition-colors ${
-                              isDisabled
-                                ? 'text-slate-600'
-                                : isActive 
-                                  ? 'text-gold-400' 
-                                  : 'text-slate-400 group-hover:text-white'
+                              isActive ? 'text-gold-400' : 'text-slate-400 group-hover:text-white'
                             }`} 
                           />
-                          <span className={isDisabled ? 'line-through decoration-slate-700/80' : ''}>{item.label}</span>
+                          <span>{item.label}</span>
                         </div>
-                        {isDisabled ? (
-                          <span className="text-[10px] text-rose-500 font-mono">🔒</span>
-                        ) : isActive ? (
-                          <ChevronRight className="h-3.5 w-3.5 text-gold-400" />
-                        ) : null}
+                        {isActive && <ChevronRight className="h-3.5 w-3.5 text-gold-400" />}
                       </button>
                     </li>
                   );
