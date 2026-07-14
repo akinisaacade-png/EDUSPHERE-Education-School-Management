@@ -32,13 +32,15 @@ interface TeacherModuleProps {
   onAddTeacher: (teacher: any) => void;
   onEditTeacher: (teacher: Teacher) => void;
   onDeleteTeacher: (id: string) => void;
+  onDeleteMultipleTeachers: (ids: string[]) => void;
 }
 
 export default function TeacherModule({
   teachers,
   onAddTeacher,
   onEditTeacher,
-  onDeleteTeacher
+  onDeleteTeacher,
+  onDeleteMultipleTeachers
 }: TeacherModuleProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [deptFilter, setDeptFilter] = useState('All');
@@ -49,6 +51,11 @@ export default function TeacherModule({
   
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [editingTeacher, setEditingTeacher] = useState<Teacher | null>(null);
+
+  // Bulk Deletion and Selection states
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [showConfirmModal, setShowConfirmModal] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
 
   const [formTeacher, setFormTeacher] = useState({
     name: '',
@@ -123,6 +130,34 @@ export default function TeacherModule({
       avatarUrl: teacher.avatarUrl || 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?q=80&w=150&auto=format&fit=crop'
     });
     setIsDrawerOpen(true);
+  };
+
+  const handleCheckboxChange = (id: string) => {
+    setSelectedIds(prev => 
+      prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleSelectAll = () => {
+    const shownIds = filteredTeachers.map(t => t.id);
+    const allSelected = shownIds.every(id => selectedIds.includes(id));
+    if (allSelected) {
+      setSelectedIds(prev => prev.filter(id => !shownIds.includes(id)));
+    } else {
+      setSelectedIds(prev => {
+        const union = new Set([...prev, ...shownIds]);
+        return Array.from(union);
+      });
+    }
+  };
+
+  const handleBulkDelete = () => {
+    if (deleteConfirmText === 'DELETE') {
+      onDeleteMultipleTeachers(selectedIds);
+      setSelectedIds([]);
+      setShowConfirmModal(false);
+      setDeleteConfirmText('');
+    }
   };
 
   const handleFormSubmit = (e: React.FormEvent) => {
@@ -408,13 +443,24 @@ export default function TeacherModule({
               </div>
             </div>
 
-            <button
-              onClick={handleOpenAdd}
-              className="px-4 py-2 bg-gold-400 text-navy-950 hover:bg-gold-500 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-md shadow-gold-400/10"
-            >
-              <Plus className="h-4 w-4" />
-              Add Staff Record
-            </button>
+            <div className="flex items-center gap-2">
+              {selectedIds.length > 0 && (
+                <button
+                  onClick={() => setShowConfirmModal(true)}
+                  className="px-3 py-1.5 bg-red-400/15 border border-red-400/35 text-red-400 hover:bg-red-400/25 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  Delete Selected ({selectedIds.length})
+                </button>
+              )}
+              <button
+                onClick={handleOpenAdd}
+                className="px-4 py-2 bg-gold-400 text-navy-950 hover:bg-gold-500 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-md shadow-gold-400/10"
+              >
+                <Plus className="h-4 w-4" />
+                Add Staff Record
+              </button>
+            </div>
           </div>
 
           {/* Directory Table */}
@@ -423,6 +469,14 @@ export default function TeacherModule({
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
                   <tr className="bg-navy-900 text-slate-400 font-mono uppercase tracking-wider border-b border-navy-600">
+                    <th className="p-4 w-10">
+                      <input
+                        type="checkbox"
+                        onChange={handleSelectAll}
+                        checked={selectedIds.length === filteredTeachers.length && filteredTeachers.length > 0}
+                        className="rounded border-navy-600 text-gold-400 focus:ring-gold-400 cursor-pointer"
+                      />
+                    </th>
                     <th className="p-4">Staff ID</th>
                     <th className="p-4">Name</th>
                     <th className="p-4">Role</th>
@@ -439,6 +493,14 @@ export default function TeacherModule({
                     const payrollStatus = (teacher as any).payrollStatus || 'Paid';
                     return (
                       <tr key={teacher.id} className="hover:bg-navy-750/30 transition duration-150">
+                        <td className="p-4">
+                          <input
+                            type="checkbox"
+                            checked={selectedIds.includes(teacher.id)}
+                            onChange={() => handleCheckboxChange(teacher.id)}
+                            className="rounded border-navy-600 text-gold-400 focus:ring-gold-400 cursor-pointer"
+                          />
+                        </td>
                         <td className="p-4 font-mono font-bold text-gold-400">{teacher.employeeNo}</td>
                         <td className="p-4">
                           <div className="flex items-center gap-3">
@@ -514,7 +576,7 @@ export default function TeacherModule({
                   })}
                   {filteredTeachers.length === 0 && (
                     <tr>
-                      <td colSpan={7} className="p-8 text-center text-slate-500 italic">
+                      <td colSpan={8} className="p-8 text-center text-slate-500 italic">
                         No staff members found matching search query and filters.
                       </td>
                     </tr>
@@ -696,6 +758,46 @@ export default function TeacherModule({
                   </button>
                 </div>
               </form>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirmation Delete Modal */}
+      {showConfirmModal && (
+        <div className="fixed inset-0 bg-navy-950/80 backdrop-blur-sm flex items-center justify-center z-50">
+          <div className="bg-navy-900 border border-navy-600 rounded-2xl max-w-sm w-full p-6 space-y-4 shadow-2xl">
+            <h3 className="font-serif text-lg font-bold text-white">Confirm Permanent Removal</h3>
+            <p className="text-xs text-slate-300">
+              This will permanently remove <strong>{selectedIds.length}</strong> selected staff members from directory registers.
+            </p>
+            <p className="text-xs text-red-400 font-semibold uppercase font-mono">
+              Type DELETE to confirm:
+            </p>
+            <input
+              type="text"
+              value={deleteConfirmText}
+              onChange={(e) => setDeleteConfirmText(e.target.value)}
+              placeholder="Type DELETE"
+              className="w-full bg-navy-950 border border-navy-600 rounded-xl px-4 py-2 text-sm text-white focus:outline-none focus:border-red-400 font-mono"
+            />
+            <div className="flex gap-2 justify-end">
+              <button
+                onClick={() => {
+                  setShowConfirmModal(false);
+                  setDeleteConfirmText('');
+                }}
+                className="px-4 py-2 bg-navy-800 hover:bg-navy-700 text-white rounded-xl text-xs font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleBulkDelete}
+                disabled={deleteConfirmText !== 'DELETE'}
+                className="px-4 py-2 bg-red-500 hover:bg-red-600 text-white disabled:opacity-40 rounded-xl text-xs font-semibold cursor-pointer"
+              >
+                Delete Permanently
+              </button>
             </div>
           </div>
         </div>

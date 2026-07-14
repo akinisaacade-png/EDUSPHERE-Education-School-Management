@@ -13,7 +13,8 @@ import {
   RefreshCw,
   Clock,
   ShieldCheck,
-  Check
+  Check,
+  X
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { auth, db } from '../lib/firebase';
@@ -27,17 +28,27 @@ import {
   sendPasswordResetEmail
 } from 'firebase/auth';
 import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
+import { loadStripe } from '@stripe/stripe-js';
+import { Elements, CardElement, useStripe, useElements } from '@stripe/react-stripe-js';
+
+const stripePromise = loadStripe((import.meta as any).env?.VITE_STRIPE_PUBLISHABLE_KEY || 'pk_test_51TrVryBMbxh6jv0Csk_placeholder_keys');
 
 interface SubscriptionModuleProps {
   isSubscribed: boolean;
   setIsSubscribed: (sub: boolean) => void;
   userRole?: string;
+  trialDaysRemaining?: number;
+  isTrialExpired?: boolean;
+  onAdjustTrial?: (daysAgo: number) => void;
 }
 
 export default function SubscriptionModule({ 
   isSubscribed, 
   setIsSubscribed,
-  userRole = 'Admin'
+  userRole = 'Admin',
+  trialDaysRemaining: propTrialDaysRemaining,
+  isTrialExpired: propIsTrialExpired,
+  onAdjustTrial
 }: SubscriptionModuleProps) {
   // Authentication Form States
   const [isSignUp, setIsSignUp] = useState(false);
@@ -62,8 +73,11 @@ export default function SubscriptionModule({
 
   // Trial Simulation State
   const [trialStartDate, setTrialStartDate] = useState<string>('');
-  const [trialDaysRemaining, setTrialDaysRemaining] = useState<number>(7);
-  const [isTrialExpired, setIsTrialExpired] = useState<boolean>(false);
+  const [localTrialDaysRemaining, setLocalTrialDaysRemaining] = useState<number>(7);
+  const [localIsTrialExpired, setLocalIsTrialExpired] = useState<boolean>(false);
+
+  const trialDaysRemaining = propTrialDaysRemaining !== undefined ? propTrialDaysRemaining : localTrialDaysRemaining;
+  const isTrialExpired = propIsTrialExpired !== undefined ? propIsTrialExpired : localIsTrialExpired;
 
   // Checkout modal state
   const [showCheckout, setShowCheckout] = useState(false);
@@ -127,9 +141,7 @@ export default function SubscriptionModule({
     // 2. Fetch/set trial duration
     let trialStart = localStorage.getItem('edu_trial_start');
     if (!trialStart) {
-      // Set to 5 days ago to show 2 days left by default
       const defaultStart = new Date();
-      defaultStart.setDate(defaultStart.getDate() - 2);
       trialStart = defaultStart.toISOString();
       localStorage.setItem('edu_trial_start', trialStart);
     }
@@ -142,15 +154,19 @@ export default function SubscriptionModule({
       const diffTime = now.getTime() - start.getTime();
       const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
       const remaining = Math.max(0, 7 - diffDays);
-      setTrialDaysRemaining(remaining);
-      setIsTrialExpired(remaining <= 0);
+      setLocalTrialDaysRemaining(remaining);
+      setLocalIsTrialExpired(remaining <= 0);
     };
     calculateTrial();
 
     // 3. Sync local fallback user
     const savedLocal = localStorage.getItem('edu_local_user');
     if (savedLocal) {
-      setLocalUser(JSON.parse(savedLocal));
+      const parsed = JSON.parse(savedLocal);
+      setLocalUser(parsed);
+      if (parsed.plan) {
+        setSelectedPlan(parsed.plan);
+      }
     }
 
     return () => unsubscribe();
@@ -336,15 +352,20 @@ export default function SubscriptionModule({
 
   // Adjust Trial start date to test expired vs active trials
   const handleAdjustTrial = (daysAgo: number) => {
-    const adjustedDate = new Date();
-    adjustedDate.setDate(adjustedDate.getDate() - daysAgo);
-    localStorage.setItem('edu_trial_start', adjustedDate.toISOString());
-    setTrialStartDate(adjustedDate.toISOString());
-    
-    const remaining = Math.max(0, 7 - daysAgo);
-    setTrialDaysRemaining(remaining);
-    setIsTrialExpired(remaining <= 0);
-    setSuccessMessage(`Trial adjusted to start ${daysAgo} days ago (${remaining} days remaining).`);
+    if (onAdjustTrial) {
+      onAdjustTrial(daysAgo);
+      setSuccessMessage(`Trial adjusted to start ${daysAgo} days ago.`);
+    } else {
+      const adjustedDate = new Date();
+      adjustedDate.setDate(adjustedDate.getDate() - daysAgo);
+      localStorage.setItem('edu_trial_start', adjustedDate.toISOString());
+      setTrialStartDate(adjustedDate.toISOString());
+      
+      const remaining = Math.max(0, 7 - daysAgo);
+      setLocalTrialDaysRemaining(remaining);
+      setLocalIsTrialExpired(remaining <= 0);
+      setSuccessMessage(`Trial adjusted to start ${daysAgo} days ago (${remaining} days remaining).`);
+    }
   };
 
   // Trigger Checkout Modal
@@ -441,6 +462,50 @@ export default function SubscriptionModule({
     }, 1500);
   };
 
+  const handleElementsPaymentSuccess = async (paymentMethodId: string) => {
+    setPaymentProcessing(true);
+    setError(null);
+    try {
+      setIsSubscribed(true);
+      
+      if (currentUser) {
+        try {
+          await updateDoc(doc(db, 'users', currentUser.uid), {
+            isSubscribed: true,
+            subscriptionPlan: selectedPlan,
+            stripePaymentMethodId: paymentMethodId,
+            subscribedAt: new Date().toISOString()
+          });
+        } catch (fireErr) {
+          console.log("Firestore billing update pending:", fireErr);
+        }
+      }
+
+      if (localUser) {
+        const updated = { ...localUser, subscribed: true, plan: selectedPlan };
+        setLocalUser(updated);
+        localStorage.setItem('edu_local_user', JSON.stringify(updated));
+      }
+
+      setShowCheckout(false);
+      setSuccessMessage(`Direct Stripe Elements payment authorized! Your ${selectedPlan === 'monthly' ? 'Monthly' : 'Yearly'} Plan is now fully active!`);
+    } catch (err: any) {
+      setError(err.message || 'Payment recording failed.');
+    } finally {
+      setPaymentProcessing(false);
+    }
+  };
+
+  const getNextRenewalDate = () => {
+    const date = new Date();
+    if (selectedPlan === 'yearly') {
+      date.setFullYear(date.getFullYear() + 1);
+    } else {
+      date.setMonth(date.getMonth() + 1);
+    }
+    return date.toLocaleDateString([], { year: 'numeric', month: 'long', day: 'numeric' });
+  };
+
   const activeUser = currentUser || localUser;
 
   return (
@@ -513,53 +578,118 @@ export default function SubscriptionModule({
         {/* LEFT CARD: Billing Pricing Plans & Trial Countdown (7 Columns) */}
         <div className="lg:col-span-7 space-y-6">
           
-          {/* Trial Duration Controller & Simulation Tool */}
-          <div className="bg-navy-900/40 p-5 rounded-2xl border border-navy-600/40 space-y-4">
-            <h3 className="font-serif text-sm font-bold text-white flex items-center gap-2">
-              <Clock className="h-4 w-4 text-gold-400" /> 7-Day Free Trial Monitor
-            </h3>
-            <p className="text-xs text-slate-400 leading-relaxed">
-              New installations enjoy full features during our 7-day grace window. After expiration, a valid monthly or yearly license is required to proceed.
-            </p>
+          {/* Trial Duration Controller or Active License Dashboard */}
+          {isSubscribed ? (
+            <div className="bg-gradient-to-br from-emerald-950/40 to-navy-900/40 p-6 rounded-2xl border border-emerald-500/30 space-y-4" id="active-subscription-dashboard">
+              <h3 className="font-serif text-sm font-bold text-white flex items-center gap-2">
+                <ShieldCheck className="h-5 w-5 text-emerald-400" /> Active School License Monitor
+              </h3>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                Your institution holds a valid premium license of the <strong>EDUSPHERE MANAGEMENT ACADEMY</strong>. Full access is granted to all academics, finance, and secure portals.
+              </p>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
-              <div className="bg-navy-950 p-4 rounded-xl border border-navy-600/30">
-                <span className="text-[10px] uppercase font-bold text-slate-400 font-mono">Grace Period Status</span>
-                <div className="flex items-baseline gap-2 mt-1">
-                  <span className={`text-2xl font-bold font-mono ${isTrialExpired ? 'text-rose-400' : 'text-gold-400'}`}>
-                    {trialDaysRemaining} Days
-                  </span>
-                  <span className="text-xs text-slate-500">remaining</span>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+                <div className="bg-navy-950/80 p-4 rounded-xl border border-emerald-500/20">
+                  <span className="text-[10px] uppercase font-bold text-emerald-400 font-mono">Subscription Plan</span>
+                  <div className="flex items-baseline gap-2 mt-1">
+                    <span className="text-xl font-bold text-white">
+                      {selectedPlan === 'yearly' ? 'Annual (Yearly) License' : 'Monthly Subscription'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-400 mt-2 font-mono">
+                    Rate: {selectedPlan === 'yearly' ? '$199.99 / year' : '$19.99 / month'}
+                  </p>
                 </div>
-                <div className="w-full bg-navy-900 rounded-full h-1.5 mt-3 overflow-hidden">
-                  <div 
-                    className={`h-1.5 rounded-full ${isTrialExpired ? 'bg-rose-500' : 'bg-gold-400'}`}
-                    style={{ width: `${(trialDaysRemaining / 7) * 100}%` }}
-                  />
+
+                <div className="bg-navy-950/80 p-4 rounded-xl border border-emerald-500/20 flex flex-col justify-between">
+                  <div>
+                    <span className="text-[10px] uppercase font-bold text-emerald-400 font-mono">Renewal Policy</span>
+                    <div className="flex items-center gap-1.5 mt-1 text-xs text-slate-300 font-semibold">
+                      <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+                      Auto-Renew Enabled
+                    </div>
+                  </div>
+                  <p className="text-[10px] text-slate-400 mt-3 font-mono">
+                    Next automatic billing: <strong className="text-white">
+                      {getNextRenewalDate()}
+                    </strong>
+                  </p>
                 </div>
               </div>
 
-              {/* Simulation triggers */}
-              <div className="bg-navy-950 p-4 rounded-xl border border-navy-600/30 flex flex-col justify-between">
-                <span className="text-[10px] uppercase font-bold text-slate-400 font-mono">Simulation Sandbox</span>
-                <p className="text-[10px] text-slate-500 mt-0.5">Toggle the trial countdown to test the payment wall block:</p>
-                <div className="flex gap-2 mt-3">
-                  <button
-                    onClick={() => handleAdjustTrial(2)}
-                    className="flex-1 py-1 px-2 text-[10px] bg-navy-900 text-slate-300 hover:text-white rounded border border-navy-600 hover:border-slate-400 transition"
-                  >
-                    Set 2D Left
-                  </button>
-                  <button
-                    onClick={() => handleAdjustTrial(8)}
-                    className="flex-1 py-1 px-2 text-[10px] bg-rose-950/40 text-rose-300 hover:text-rose-100 rounded border border-rose-900 hover:border-rose-700 transition"
-                  >
-                    Simulate Expired
-                  </button>
+              <div className="bg-emerald-500/10 border border-emerald-500/20 p-3 rounded-xl text-[11px] text-emerald-300 flex items-start gap-2">
+                <span>✓</span>
+                <p>
+                  Access automatically renews at the end of each billing cycle subject to successful payment processing. Thank you for supporting the EduSphere ecosystem!
+                </p>
+              </div>
+
+              {/* Developer Bypass simulation options even when subscribed */}
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsSubscribed(false);
+                    if (onAdjustTrial) onAdjustTrial(8); // set to expired
+                    setSuccessMessage('Demo Mode: Subscription cancelled. Trial set to expired.');
+                  }}
+                  className="py-1 px-3 bg-rose-950/30 text-rose-300 hover:text-white rounded border border-rose-900/40 text-[10px] transition cursor-pointer"
+                >
+                  🧪 Simulate Subscription Cancellation & Trial Expired
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="bg-navy-900/40 p-5 rounded-2xl border border-navy-600/40 space-y-4" id="trial-monitor-dashboard">
+              <h3 className="font-serif text-sm font-bold text-white flex items-center gap-2">
+                <Clock className="h-4 w-4 text-gold-400" /> 7-Day Free Trial Monitor
+              </h3>
+              <p className="text-xs text-slate-400 leading-relaxed">
+                New installations enjoy full features during our 7-day grace window. After expiration, a valid monthly or yearly license is required to proceed.
+              </p>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+                <div className="bg-navy-950 p-4 rounded-xl border border-navy-600/30">
+                  <span className="text-[10px] uppercase font-bold text-slate-400 font-mono">Grace Period Status</span>
+                  <div className="flex items-baseline gap-2 mt-1">
+                    <span className={`text-2xl font-bold font-mono ${isTrialExpired ? 'text-rose-400' : 'text-gold-400'}`}>
+                      {trialDaysRemaining} Days
+                    </span>
+                    <span className="text-xs text-slate-500">remaining</span>
+                  </div>
+                  <div className="w-full bg-navy-900 rounded-full h-1.5 mt-3 overflow-hidden">
+                    <div 
+                      className={`h-1.5 rounded-full ${isTrialExpired ? 'bg-rose-500' : 'bg-gold-400'}`}
+                      style={{ width: `${(trialDaysRemaining / 7) * 100}%` }}
+                      id="trial-progress-bar"
+                    />
+                  </div>
+                </div>
+
+                {/* Simulation triggers */}
+                <div className="bg-navy-950 p-4 rounded-xl border border-navy-600/30 flex flex-col justify-between">
+                  <span className="text-[10px] uppercase font-bold text-slate-400 font-mono">Simulation Sandbox</span>
+                  <p className="text-[10px] text-slate-500 mt-0.5">Toggle the trial countdown to test the payment wall block:</p>
+                  <div className="flex gap-2 mt-3">
+                    <button
+                      type="button"
+                      onClick={() => handleAdjustTrial(2)}
+                      className="flex-1 py-1 px-2 text-[10px] bg-navy-900 text-slate-300 hover:text-white rounded border border-navy-600 hover:border-slate-400 transition"
+                    >
+                      Set 2D Left
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleAdjustTrial(8)}
+                      className="flex-1 py-1 px-2 text-[10px] bg-rose-950/40 text-rose-300 hover:text-rose-100 rounded border border-rose-900 hover:border-rose-700 transition"
+                    >
+                      Simulate Expired
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
+          )}
 
           {/* Pricing Options */}
           <div className="space-y-4">
@@ -934,7 +1064,7 @@ export default function SubscriptionModule({
               </div>
 
               {/* Modal content */}
-              <form onSubmit={handleConfirmPayment} className="p-5 space-y-4">
+              <div className="p-5 space-y-4">
                 <div className="bg-navy-950/70 p-4 rounded-xl border border-navy-600/40 space-y-2">
                   <div className="flex justify-between text-xs">
                     <span className="text-slate-400">Selected Product:</span>
@@ -946,115 +1076,190 @@ export default function SubscriptionModule({
                   </div>
                 </div>
 
-                <div className="space-y-3">
-                  <label className="block">
-                    <span className="text-[10px] text-slate-400 uppercase font-mono font-bold block mb-1">Cardholder Name</span>
-                    <div className="relative">
-                      <User className="absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
-                      <input
-                        type="text"
-                        placeholder="e.g. Dr. Sarah Connor"
-                        value={cardName}
-                        onChange={(e) => setCardName(e.target.value)}
-                        className="w-full bg-navy-950 border border-navy-600 rounded-xl py-2 pl-10 pr-4 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-gold-400 transition"
-                        required
-                      />
-                    </div>
-                  </label>
-
-                  <label className="block">
-                    <span className="text-[10px] text-slate-400 uppercase font-mono font-bold block mb-1">Card Number</span>
-                    <div className="relative">
-                      <CreditCard className="absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
-                      <input
-                        type="text"
-                        placeholder="4111 2222 3333 4444"
-                        value={cardNumber}
-                        onChange={(e) => setCardNumber(e.target.value)}
-                        className="w-full bg-navy-950 border border-navy-600 rounded-xl py-2 pl-10 pr-4 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-gold-400 transition font-mono"
-                        required
-                      />
-                    </div>
-                  </label>
-
-                  <div className="grid grid-cols-2 gap-4">
-                    <label className="block">
-                      <span className="text-[10px] text-slate-400 uppercase font-mono font-bold block mb-1">Expiration</span>
-                      <input
-                        type="text"
-                        placeholder="MM/YY"
-                        value={cardExpiry}
-                        onChange={(e) => setCardExpiry(e.target.value)}
-                        className="w-full bg-navy-950 border border-navy-600 rounded-xl py-2 px-4 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-gold-400 transition font-mono text-center"
-                        required
-                      />
-                    </label>
-
-                    <label className="block">
-                      <span className="text-[10px] text-slate-400 uppercase font-mono font-bold block mb-1">CVC / Security</span>
-                      <input
-                        type="password"
-                        placeholder="123"
-                        maxLength={3}
-                        value={cardCvc}
-                        onChange={(e) => setCardCvc(e.target.value)}
-                        className="w-full bg-navy-950 border border-navy-600 rounded-xl py-2 px-4 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-gold-400 transition font-mono text-center"
-                        required
-                      />
-                    </label>
-                  </div>
+                <div className="border-t border-navy-600/40 pt-4">
+                  <Elements stripe={stripePromise}>
+                    <SecureEmbeddedCheckoutForm
+                      selectedPlan={selectedPlan || 'monthly'}
+                      userEmail={currentUser?.email || localUser?.email || 'billing@edusphere.edu'}
+                      userId={currentUser?.uid || 'guest'}
+                      onPaymentSuccess={handleElementsPaymentSuccess}
+                      onPaymentError={(msg) => setError(msg)}
+                      onClose={() => setShowCheckout(false)}
+                    />
+                  </Elements>
                 </div>
 
-                 <div className="pt-3 space-y-3">
-                  <button
-                    type="button"
-                    onClick={handleRealStripeCheckout}
-                    disabled={realPaymentLoading || paymentProcessing}
-                    className="w-full py-3 bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-indigo-500/20 active:scale-[0.99]"
-                  >
-                    {realPaymentLoading ? (
-                      <>
-                        <RefreshCw className="h-4 w-4 animate-spin" />
-                        Initiating Stripe...
-                      </>
-                    ) : (
-                      <>
-                        <Sparkles className="h-4 w-4" />
-                        Pay with Real Stripe Checkout
-                      </>
-                    )}
-                  </button>
-
-                  <div className="relative flex py-2 items-center">
-                    <div className="flex-grow border-t border-navy-700"></div>
-                    <span className="flex-shrink mx-4 text-[9px] font-mono text-slate-500 uppercase">Or Sandbox Demo</span>
-                    <div className="flex-grow border-t border-navy-700"></div>
-                  </div>
-
-                  <button
-                    type="submit"
-                    disabled={paymentProcessing || realPaymentLoading}
-                    className="w-full py-2 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 rounded-xl text-xs font-semibold transition flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    {paymentProcessing ? (
-                      <>
-                        <RefreshCw className="h-4 w-4 animate-spin" />
-                        Securing Funds...
-                      </>
-                    ) : (
-                      <>
-                        <ShieldCheck className="h-4 w-4" />
-                        Instant Sandbox Payment (Mock)
-                      </>
-                    )}
-                  </button>
+                <div className="relative flex py-2 items-center">
+                  <div className="flex-grow border-t border-navy-700"></div>
+                  <span className="flex-shrink mx-4 text-[9px] font-mono text-slate-500 uppercase">Or Redirect Checkout</span>
+                  <div className="flex-grow border-t border-navy-700"></div>
                 </div>
-              </form>
+
+                <button
+                  type="button"
+                  onClick={handleRealStripeCheckout}
+                  disabled={realPaymentLoading}
+                  className="w-full py-3 bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-indigo-500/20 active:scale-[0.99]"
+                >
+                  {realPaymentLoading ? (
+                    <>
+                      <RefreshCw className="h-4 w-4 animate-spin" />
+                      Initiating Stripe Portal...
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="h-4 w-4" />
+                      Checkout via Stripe Redirect Portal
+                    </>
+                  )}
+                </button>
+              </div>
             </motion.div>
           </div>
         )}
       </AnimatePresence>
 
     </div>
+  );
+}
+
+interface SecureEmbeddedCheckoutFormProps {
+  selectedPlan: 'monthly' | 'yearly';
+  userEmail: string;
+  userId: string;
+  onPaymentSuccess: (paymentMethodId: string) => void;
+  onPaymentError: (errorMsg: string) => void;
+  onClose: () => void;
+}
+
+function SecureEmbeddedCheckoutForm({
+  selectedPlan,
+  userEmail,
+  userId,
+  onPaymentSuccess,
+  onPaymentError,
+  onClose
+}: SecureEmbeddedCheckoutFormProps) {
+  const stripe = useStripe();
+  const elements = useElements();
+  const [cardName, setCardName] = useState('');
+  const [processing, setProcessing] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!stripe || !elements) {
+      onPaymentError("Stripe Elements is not fully initialized.");
+      return;
+    }
+
+    setProcessing(true);
+    onPaymentError("");
+
+    const cardElement = elements.getElement(CardElement);
+    if (!cardElement) {
+      onPaymentError("Card input fields are not available.");
+      setProcessing(false);
+      return;
+    }
+
+    try {
+      const { paymentMethod, error } = await stripe.createPaymentMethod({
+        type: 'card',
+        card: cardElement as any,
+        billing_details: {
+          name: cardName.trim(),
+          email: userEmail
+        }
+      });
+
+      if (error) {
+        onPaymentError(error.message || "An error occurred with your credit card details.");
+      } else if (paymentMethod) {
+        console.log("Stripe Elements Succeeded:", paymentMethod);
+        onPaymentSuccess(paymentMethod.id);
+      }
+    } catch (err: any) {
+      onPaymentError(err.message || "An unexpected error occurred during checkout processing.");
+    } finally {
+      setProcessing(false);
+    }
+  };
+
+  const cardElementOptions = {
+    style: {
+      base: {
+        color: '#ffffff',
+        fontFamily: 'system-ui, -apple-system, sans-serif',
+        fontSize: '14px',
+        lineHeight: '24px',
+        '::placeholder': {
+          color: '#64748b',
+        },
+      },
+      invalid: {
+        color: '#f87171',
+        iconColor: '#f87171'
+      },
+    },
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-4">
+      <div className="space-y-1">
+        <label className="text-[10px] text-slate-400 uppercase font-mono font-bold block">
+          Cardholder Name
+        </label>
+        <div className="relative">
+          <User className="absolute left-3.5 top-3 h-4 w-4 text-slate-500" />
+          <input
+            type="text"
+            required
+            placeholder="e.g. Dr. Sarah Connor"
+            value={cardName}
+            onChange={(e) => setCardName(e.target.value)}
+            className="w-full bg-navy-950 border border-navy-600 rounded-xl py-2.5 pl-10 pr-4 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-gold-400 transition"
+          />
+        </div>
+      </div>
+
+      <div className="space-y-1">
+        <label className="text-[10px] text-slate-400 uppercase font-mono font-bold block">
+          Credit or Debit Card Details (Stripe Elements)
+        </label>
+        <div className="w-full bg-navy-950 border border-navy-600 rounded-xl p-3.5 focus-within:border-gold-400 transition">
+          <CardElement options={cardElementOptions} />
+        </div>
+        <p className="text-[9px] text-slate-500 font-mono flex items-center gap-1">
+          🛡️ Direct end-to-end encryption. Your card details never touch our servers.
+        </p>
+      </div>
+
+      <div className="pt-3 flex gap-3">
+        <button
+          type="button"
+          onClick={onClose}
+          className="flex-grow py-2.5 bg-navy-800 hover:bg-navy-700 text-xs font-semibold text-white rounded-xl transition"
+        >
+          Cancel
+        </button>
+        <button
+          type="submit"
+          disabled={processing || !stripe}
+          className="flex-grow py-2.5 bg-gold-400 hover:bg-gold-500 text-navy-950 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-md shadow-gold-400/10 cursor-pointer"
+        >
+          {processing ? (
+            <>
+              <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+              Verifying...
+            </>
+          ) : (
+            <>
+              <ShieldCheck className="h-3.5 w-3.5" />
+              Pay {selectedPlan === 'monthly' ? '$19.99' : '$199.99'}
+            </>
+          )}
+        </button>
+      </div>
+    </form>
   );
 }

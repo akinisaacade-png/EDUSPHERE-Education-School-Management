@@ -131,6 +131,116 @@ export default function FinanceModule({
     doc.save(`Invoice_Receipt_${invoice.id}.pdf`);
   };
 
+  const exportLedgerStatementToPDF = () => {
+    const doc = new jsPDF();
+    
+    // Header Logo/Band
+    doc.setFillColor(10, 19, 48);
+    doc.rect(0, 0, 210, 35, 'F');
+    doc.setFillColor(244, 194, 76);
+    doc.rect(0, 35, 210, 2, 'F');
+
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('Times', 'italic');
+    doc.setFontSize(22);
+    doc.text('EduSphere Academy Financial Office', 15, 18);
+    doc.setFont('Helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.text('LEDGER INVOICES STATEMENT REPORT', 15, 25);
+
+    doc.setTextColor(10, 19, 48);
+    doc.setFontSize(12);
+    doc.setFont('Helvetica', 'bold');
+    doc.text('Accounts Receivable & Fee Ledger Statement', 15, 48);
+    
+    doc.setFontSize(8);
+    doc.setFont('Helvetica', 'normal');
+    doc.text(`Generated Date: ${new Date().toLocaleDateString()}`, 15, 53);
+    doc.text(`Current Filter: ${statusFilter} Invoices`, 150, 53);
+
+    // Table Headers
+    doc.setFillColor(230, 235, 245);
+    doc.rect(15, 58, 180, 8, 'F');
+    doc.setFont('Helvetica', 'bold');
+    doc.text('Invoice Ref', 18, 63);
+    doc.text('Student Name', 45, 63);
+    doc.text('Term', 95, 63);
+    doc.text('Billed Amount', 120, 63);
+    doc.text('Paid', 145, 63);
+    doc.text('Balance', 165, 63);
+    doc.text('Status', 185, 63);
+
+    doc.setFont('Helvetica', 'normal');
+    let currentY = 71;
+    let totalBilled = 0;
+    let totalOutstanding = 0;
+
+    filteredInvoices.forEach((inv) => {
+      if (currentY > 270) {
+        doc.addPage();
+        // Page header reprint
+        doc.setFillColor(10, 19, 48);
+        doc.rect(0, 0, 210, 20, 'F');
+        doc.setTextColor(255, 255, 255);
+        doc.setFont('Times', 'italic');
+        doc.setFontSize(14);
+        doc.text('EduSphere Academy Financial Office', 15, 12);
+        
+        doc.setTextColor(10, 19, 48);
+        doc.setFillColor(230, 235, 245);
+        doc.rect(15, 25, 180, 8, 'F');
+        doc.setFont('Helvetica', 'bold');
+        doc.setFontSize(8);
+        doc.text('Invoice Ref', 18, 30);
+        doc.text('Student Name', 45, 30);
+        doc.text('Term', 95, 30);
+        doc.text('Billed Amount', 120, 30);
+        doc.text('Paid', 145, 30);
+        doc.text('Balance', 165, 30);
+        doc.text('Status', 185, 30);
+        doc.setFont('Helvetica', 'normal');
+        currentY = 38;
+      }
+
+      const name = getStudentName(inv.studentId);
+      const trimmedName = name.length > 20 ? name.substring(0, 18) + '..' : name;
+      const billed = inv.amount !== undefined ? inv.amount : inv.totalAmount || 0;
+      const paid = inv.paidAmount !== undefined ? inv.paidAmount : inv.amountPaid || 0;
+      totalBilled += billed;
+      totalOutstanding += inv.balance;
+
+      doc.text(`#${inv.id}`, 18, currentY);
+      doc.text(trimmedName, 45, currentY);
+      doc.text(inv.term || 'Term 1', 95, currentY);
+      doc.text(`$${billed.toLocaleString()}`, 120, currentY);
+      doc.text(`$${paid.toLocaleString()}`, 145, currentY);
+      doc.text(`$${inv.balance.toLocaleString()}`, 165, currentY);
+      doc.text(inv.status.toUpperCase(), 185, currentY);
+
+      currentY += 8;
+    });
+
+    // Summary block
+    doc.setDrawColor(200, 200, 200);
+    doc.line(15, currentY, 195, currentY);
+    currentY += 8;
+
+    doc.setFont('Helvetica', 'bold');
+    doc.text('Total Aggregated Billed Amount:', 60, currentY);
+    doc.text(`$${totalBilled.toLocaleString()}`, 165, currentY);
+    currentY += 6;
+    doc.text('Total Aggregated Outstanding Balance:', 60, currentY);
+    doc.text(`$${totalOutstanding.toLocaleString()}`, 165, currentY);
+
+    currentY += 15;
+    doc.setFontSize(7);
+    doc.setFont('Helvetica', 'normal');
+    doc.text('Certified by Institutional Finance Bursar Department.', 15, currentY);
+    doc.text('Date Exported: ' + new Date().toLocaleString(), 120, currentY);
+
+    doc.save(`Financial_Ledger_Statement_${statusFilter}.pdf`);
+  };
+
   const handleRecordSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedInvoice) return;
@@ -185,13 +295,24 @@ export default function FinanceModule({
           </div>
         </div>
 
-        <button
-          onClick={() => setIsAddInvoiceOpen(true)}
-          className="px-4 py-2 bg-gold-400 text-navy-950 hover:bg-gold-500 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-md shadow-gold-400/10"
-        >
-          <Plus className="h-4 w-4" />
-          Create Invoice Fee
-        </button>
+        <div className="flex flex-wrap items-center gap-2 w-full md:w-auto justify-end">
+          <button
+            onClick={exportLedgerStatementToPDF}
+            className="px-4 py-2 bg-navy-900 border border-navy-600 text-slate-300 hover:text-white rounded-xl text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer shadow-md"
+            title="Download Invoice Ledger (PDF)"
+          >
+            <Download className="h-4 w-4 text-rose-400" />
+            Download Ledger Report
+          </button>
+          
+          <button
+            onClick={() => setIsAddInvoiceOpen(true)}
+            className="px-4 py-2 bg-gold-400 text-navy-950 hover:bg-gold-500 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-md shadow-gold-400/10"
+          >
+            <Plus className="h-4 w-4" />
+            Create Invoice Fee
+          </button>
+        </div>
       </div>
 
       {/* Ledger Table lists */}

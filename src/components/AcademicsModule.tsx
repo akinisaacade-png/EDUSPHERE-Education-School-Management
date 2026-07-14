@@ -14,7 +14,10 @@ import {
   Check,
   Eye,
   AlertCircle,
-  X
+  X,
+  Clock,
+  AlertTriangle,
+  Edit2
 } from 'lucide-react';
 import { ClassSection, Teacher, Student, ExamResult } from '../types';
 import { jsPDF } from 'jspdf';
@@ -38,11 +41,15 @@ interface AcademicsModuleProps {
   students: Student[];
   onAddClass: (classSection: Omit<ClassSection, 'id' | 'studentIds'>) => void;
   onDeleteClass: (id: string) => void;
+  onUpdateClass?: (cls: ClassSection) => void;
+  onAddStudent?: (student: any) => void;
   timetableSlots: any[];
   onAddTimetableSlot: (slot: any) => void;
   onDeleteTimetableSlot: (id: string) => void;
   onAddAnnouncement?: (ann: any) => void;
   onSendMessage?: (msg: any) => void;
+  userRole?: 'Admin' | 'Teacher' | 'Parent' | 'Student';
+  currentModule?: string;
 }
 
 export default function AcademicsModule({
@@ -51,19 +58,45 @@ export default function AcademicsModule({
   students,
   onAddClass,
   onDeleteClass,
+  onUpdateClass,
+  onAddStudent,
   timetableSlots = [],
   onAddTimetableSlot,
   onDeleteTimetableSlot,
   onAddAnnouncement,
-  onSendMessage
+  onSendMessage,
+  userRole = 'Admin',
+  currentModule
 }: AcademicsModuleProps) {
-  const [activeTab, setActiveTab] = useState<'classes' | 'timetable' | 'attendance' | 'exams'>('classes');
+  const [activeTab, setActiveTab] = useState<'classes' | 'timetable' | 'attendance' | 'exams' | 'exam-schedule'>(
+    (currentModule === 'exam-schedule' ? 'exam-schedule' : currentModule) as any || 'classes'
+  );
+
+  React.useEffect(() => {
+    if (currentModule && ['classes', 'timetable', 'attendance', 'exams', 'exam-schedule'].includes(currentModule)) {
+      setActiveTab(currentModule as any);
+    }
+  }, [currentModule]);
   
   // Expanded Class items state
   const [expandedClassId, setExpandedClassId] = useState<string | null>(null);
 
   // Selected Class details for timetable/register/gradebook
   const [selectedClassId, setSelectedClassId] = useState<string>(classes[0]?.id || '');
+
+  // Attendance Register Add Student Modal States
+  const [isAddRegisterStudentOpen, setIsAddRegisterStudentOpen] = useState(false);
+  const [newRegStudentName, setNewRegStudentName] = useState('');
+  const [newRegStudentAdm, setNewRegStudentAdm] = useState('');
+  const [newRegStudentStatus, setNewRegStudentStatus] = useState<'Present' | 'Absent' | 'Late' | 'Excused'>('Present');
+
+  // Class management modal states
+  const [isAddClassModalOpen, setIsAddClassModalOpen] = useState(false);
+  const [newClassGrade, setNewClassGrade] = useState('Grade 10');
+  const [newClassSection, setNewClassSection] = useState('A');
+  const [newClassRoom, setNewClassRoom] = useState('Room 101');
+  const [newClassCapacity, setNewClassCapacity] = useState(30);
+  const [newClassTeacherId, setNewClassTeacherId] = useState(teachers[0]?.id || '');
 
   // Timetable builder states
   const [timetableMode, setTimetableMode] = useState<'class' | 'teacher'>('class');
@@ -81,7 +114,7 @@ export default function AcademicsModule({
   const [slotToEditId, setSlotToEditId] = useState<string | null>(null);
 
   // Daily attendance state
-  const [attendanceDate, setAttendanceDate] = useState('2026-07-09');
+  const [attendanceDate, setAttendanceDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [attendanceLogs, setAttendanceLogs] = useState<Record<string, 'Present' | 'Absent' | 'Late' | 'Excused'>>({});
   const [attendanceSubTab, setAttendanceSubTab] = useState<'register' | 'analytics'>('register');
 
@@ -103,6 +136,277 @@ export default function AcademicsModule({
   const [resultsLogs, setResultsLogs] = useState<Record<string, number>>({});
   const [examStatus, setExamStatus] = useState<'Draft' | 'Published'>('Draft');
   const [examNotification, setExamNotification] = useState<{ show: boolean; message: string } | null>(null);
+
+  // Exam Schedule states
+  const [examSchedules, setExamSchedules] = useState<any[]>(() => {
+    const saved = localStorage.getItem('edu_exam_schedules');
+    if (saved) {
+      try {
+        return JSON.parse(saved);
+      } catch (e) {
+        console.error("Failed to parse saved exam schedules", e);
+      }
+    }
+    return [
+      {
+        id: 'exam-sched-1',
+        classId: classes[0]?.id || 'class-1',
+        subject: 'Algebra I',
+        date: '2026-07-20',
+        startTime: '09:00',
+        duration: 120,
+        room: 'Room 101',
+        type: 'Mid-Term'
+      },
+      {
+        id: 'exam-sched-2',
+        classId: classes[0]?.id || 'class-1',
+        subject: 'Advanced Physics',
+        date: '2026-07-21',
+        startTime: '13:00',
+        duration: 150,
+        room: 'Room 102',
+        type: 'Final'
+      },
+      {
+        id: 'exam-sched-3',
+        classId: classes[1]?.id || 'class-2',
+        subject: 'Biology',
+        date: '2026-07-20',
+        startTime: '09:00',
+        duration: 90,
+        room: 'Lab A',
+        type: 'Mid-Term'
+      },
+      {
+        id: 'exam-sched-4',
+        classId: classes[2]?.id || 'class-3',
+        subject: 'English Literature',
+        date: '2026-07-22',
+        startTime: '10:30',
+        duration: 120,
+        room: 'Main Hall',
+        type: 'Final'
+      }
+    ];
+  });
+
+  React.useEffect(() => {
+    localStorage.setItem('edu_exam_schedules', JSON.stringify(examSchedules));
+  }, [examSchedules]);
+
+  const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
+  const [editingScheduleId, setEditingScheduleId] = useState<string | null>(null);
+  const [selectedSchedClassFilter, setSelectedSchedClassFilter] = useState<string>('all');
+  const [selectedSchedTypeFilter, setSelectedSchedTypeFilter] = useState<string>('all');
+  const [scheduleForm, setScheduleForm] = useState({
+    classId: classes[0]?.id || '',
+    subject: 'Algebra I',
+    date: '2026-07-20',
+    startTime: '09:00',
+    duration: 120,
+    room: 'Room 101',
+    type: 'Mid-Term' as 'Quiz' | 'Mid-Term' | 'Final' | 'Standardized'
+  });
+
+  const getScheduleConflicts = (item: any, idToExclude?: string) => {
+    const conflicts: string[] = [];
+    if (!item.date || !item.startTime || !item.duration) return conflicts;
+
+    const [startH, startM] = item.startTime.split(':').map(Number);
+    const startMins = startH * 60 + startM;
+    const endMins = startMins + Number(item.duration);
+
+    examSchedules.forEach((sched: any) => {
+      if (idToExclude && sched.id === idToExclude) return;
+      if (sched.date !== item.date) return;
+
+      const [existingH, existingM] = sched.startTime.split(':').map(Number);
+      const existingStart = existingH * 60 + existingM;
+      const existingEnd = existingStart + Number(sched.duration);
+
+      const overlaps = startMins < existingEnd && existingStart < endMins;
+
+      if (overlaps) {
+        if (sched.room && item.room && sched.room.trim().toLowerCase() === item.room.trim().toLowerCase()) {
+          const conflictingClass = classes.find(c => c.id === sched.classId);
+          const className = conflictingClass ? `${conflictingClass.gradeLevel}-${conflictingClass.sectionName}` : 'another class';
+          conflicts.push(`⚠️ Room Conflict: ${item.room} is already booked for the ${sched.subject} exam (${className}) from ${sched.startTime} (${sched.duration} mins).`);
+        }
+        if (sched.classId === item.classId) {
+          conflicts.push(`⚠️ Class Conflict: This class is already scheduled for the ${sched.subject} exam at ${sched.startTime} (${sched.duration} mins).`);
+        }
+      }
+    });
+
+    return conflicts;
+  };
+
+  const handleSaveSchedule = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (userRole !== 'Admin') {
+      alert("Error: Only Administrators are permitted to set or modify exam schedules.");
+      return;
+    }
+
+    if (editingScheduleId) {
+      setExamSchedules(prev => prev.map(s => s.id === editingScheduleId ? { ...scheduleForm, id: editingScheduleId } : s));
+    } else {
+      setExamSchedules(prev => [...prev, { ...scheduleForm, id: `exam-sched-${Date.now()}` }]);
+    }
+    setIsScheduleModalOpen(false);
+    setEditingScheduleId(null);
+  };
+
+  const handleDeleteSchedule = (id: string) => {
+    if (userRole !== 'Admin') {
+      alert("Error: Only Administrators are permitted to set or modify exam schedules.");
+      return;
+    }
+    if (confirm("Are you sure you want to remove this exam schedule item?")) {
+      setExamSchedules(prev => prev.filter(s => s.id !== id));
+    }
+  };
+
+  const handleEditScheduleClick = (sched: any) => {
+    setEditingScheduleId(sched.id);
+    setScheduleForm({
+      classId: sched.classId,
+      subject: sched.subject,
+      date: sched.date,
+      startTime: sched.startTime,
+      duration: sched.duration,
+      room: sched.room,
+      type: sched.type
+    });
+    setIsScheduleModalOpen(true);
+  };
+
+  const handleNewScheduleClick = () => {
+    setEditingScheduleId(null);
+    setScheduleForm({
+      classId: classes[0]?.id || '',
+      subject: 'Algebra I',
+      date: new Date().toISOString().split('T')[0],
+      startTime: '09:00',
+      duration: 120,
+      room: 'Room 101',
+      type: 'Mid-Term'
+    });
+    setIsScheduleModalOpen(true);
+  };
+
+  const downloadExamSchedulePdf = () => {
+    const doc = new jsPDF();
+    
+    // Header banner
+    doc.setFillColor(10, 19, 48); // Navy 900
+    doc.rect(0, 0, 210, 38, 'F');
+    doc.setFillColor(244, 194, 76); // Gold strip
+    doc.rect(0, 38, 210, 2.5, 'F');
+
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('Times', 'italic');
+    doc.setFontSize(20);
+    doc.text('EduSphere Academy Exam Schedule', 15, 18);
+    doc.setFont('Helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.text('OFFICIAL INSTITUTIONAL EXAMINATION PLANNING REGISTRY', 15, 26);
+
+    // Filters and Metadata info
+    doc.setTextColor(10, 19, 48);
+    doc.setFontSize(10);
+    doc.setFont('Helvetica', 'bold');
+    
+    let infoStr = 'All Classes';
+    if (selectedSchedClassFilter !== 'all') {
+      const cls = classes.find(c => c.id === selectedSchedClassFilter);
+      infoStr = cls ? `${cls.gradeLevel} - ${cls.sectionName}` : '';
+    }
+    doc.text(`Scope: ${infoStr} | Type: ${selectedSchedTypeFilter === 'all' ? 'All Types' : selectedSchedTypeFilter}`, 15, 48);
+    doc.setFontSize(8);
+    doc.setFont('Helvetica', 'normal');
+    doc.setTextColor(100, 110, 120);
+    doc.text(`Generated on: ${new Date().toLocaleDateString()} ${new Date().toLocaleTimeString()}`, 15, 53);
+
+    // Render table
+    doc.setFillColor(240, 243, 246);
+    doc.rect(15, 58, 180, 8, 'F');
+    doc.setTextColor(10, 19, 48);
+    doc.setFont('Helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.text('DATE', 18, 63);
+    doc.text('CLASS', 45, 63);
+    doc.text('SUBJECT', 75, 63);
+    doc.text('TYPE', 115, 63);
+    doc.text('TIME & DURATION', 140, 63);
+    doc.text('ROOM', 180, 63);
+
+    let currentY = 72;
+    doc.setFont('Helvetica', 'normal');
+
+    const filtered = examSchedules.filter(s => {
+      const classMatch = selectedSchedClassFilter === 'all' || s.classId === selectedSchedClassFilter;
+      const typeMatch = selectedSchedTypeFilter === 'all' || s.type === selectedSchedTypeFilter;
+      return classMatch && typeMatch;
+    }).sort((a, b) => {
+      const dateDiff = a.date.localeCompare(b.date);
+      if (dateDiff !== 0) return dateDiff;
+      return a.startTime.localeCompare(b.startTime);
+    });
+
+    if (filtered.length === 0) {
+      doc.setTextColor(150, 150, 150);
+      doc.text('No exams scheduled for the selected filters.', 15, currentY);
+    } else {
+      filtered.forEach((sched) => {
+        if (currentY > 270) {
+          doc.addPage();
+          currentY = 20;
+        }
+        
+        // Date format
+        doc.setTextColor(50, 50, 50);
+        doc.text(sched.date, 18, currentY);
+
+        // Class details
+        const cls = classes.find(c => c.id === sched.classId);
+        const className = cls ? `${cls.gradeLevel} - ${cls.sectionName}` : 'Unknown';
+        doc.text(className, 45, currentY);
+
+        // Subject
+        doc.setTextColor(10, 19, 48);
+        doc.setFont('Helvetica', 'bold');
+        doc.text(sched.subject, 75, currentY);
+        doc.setFont('Helvetica', 'normal');
+
+        // Type
+        doc.text(sched.type, 115, currentY);
+
+        // Time & duration
+        doc.text(`${sched.startTime} (${sched.duration} mins)`, 140, currentY);
+
+        // Room
+        doc.setTextColor(180, 140, 40); // Goldish room
+        doc.text(sched.room || 'Unassigned', 180, currentY);
+
+        // Divider line
+        doc.setDrawColor(230, 230, 230);
+        doc.line(15, currentY + 3, 195, currentY + 3);
+        
+        currentY += 10;
+      });
+    }
+
+    // Add footer signature space
+    doc.setFontSize(8);
+    doc.setTextColor(10, 19, 48);
+    doc.setFont('Helvetica', 'normal');
+    doc.text('Academic Registrar Verification: _______________________', 15, currentY + 12);
+    doc.text('Stamp: [ OFFICIAL USE ONLY ]', 130, currentY + 12);
+
+    doc.save(`Exam_Schedule_${new Date().toISOString().split('T')[0]}.pdf`);
+  };
 
   const handleToggleExamStatus = () => {
     const nextStatus = examStatus === 'Draft' ? 'Published' : 'Draft';
@@ -537,6 +841,95 @@ export default function AcademicsModule({
     doc.save(`Timetable_${timetableMode === 'class' ? getSelectedClass()?.gradeLevel : 'Teacher'}.pdf`);
   };
 
+  const handleAddStudentToRegister = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newRegStudentName.trim()) return;
+
+    const currentClass = getSelectedClass();
+    if (!currentClass) return;
+
+    const studentId = `stud-${Date.now()}`;
+    const admNo = newRegStudentAdm.trim() || `ADM${Math.floor(100000 + Math.random() * 900000)}`;
+
+    const newStudentObj = {
+      id: studentId,
+      name: newRegStudentName.trim(),
+      email: `${newRegStudentName.trim().toLowerCase().replace(/\s+/g, '')}@school.edu`,
+      phone: '+1 555-0199',
+      admissionNo: admNo,
+      gradeLevel: currentClass.gradeLevel,
+      section: currentClass.sectionName,
+      dob: '2012-05-15',
+      enrollDate: new Date().toISOString().split('T')[0],
+      status: 'Active',
+      documents: [],
+      photoUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=150&auto=format&fit=crop',
+      guardianName: `${newRegStudentName.trim()} Parent`,
+      guardianEmail: `${newRegStudentName.trim().toLowerCase().replace(/\s+/g, '')}.parent@mail.com`,
+      guardianPhone: '+1 555-0199',
+      guardianRelationship: 'Father',
+      attendanceRate: 100,
+      feeStatus: 'Unpaid'
+    };
+
+    if (onAddStudent) {
+      await onAddStudent(newStudentObj);
+    }
+
+    const updatedClass = {
+      ...currentClass,
+      studentIds: [...currentClass.studentIds, studentId]
+    };
+    if (onUpdateClass) {
+      await onUpdateClass(updatedClass);
+    }
+
+    setAttendanceLogs(prev => ({
+      ...prev,
+      [studentId]: newRegStudentStatus
+    }));
+
+    setNewRegStudentName('');
+    setNewRegStudentAdm('');
+    setNewRegStudentStatus('Present');
+    setIsAddRegisterStudentOpen(false);
+  };
+
+  const handleAddClassSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    onAddClass({
+      gradeLevel: newClassGrade,
+      sectionName: newClassSection,
+      roomNo: newClassRoom,
+      capacity: Number(newClassCapacity),
+      classTeacherId: newClassTeacherId,
+      academicYear: '2026/2027'
+    });
+    setIsAddClassModalOpen(false);
+  };
+
+  const handleExportAttendanceCSV = () => {
+    const activeClass = getSelectedClass();
+    if (!activeClass) return;
+    const classStudents = students.filter(s => activeClass.studentIds.includes(s.id));
+    const headers = ['Student ID', 'Student Name', 'Date', 'Status'];
+    const rows = classStudents.map(student => [
+      student.admissionNo,
+      student.name,
+      attendanceDate,
+      attendanceLogs[student.id] || 'Present'
+    ]);
+    const csvContent = "data:text/csv;charset=utf-8," 
+      + [headers.join(','), ...rows.map(e => e.map(val => `"${val}"`).join(","))].join("\n");
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement("a");
+    link.setAttribute("href", encodedUri);
+    link.setAttribute("download", `attendance_register_${activeClass.gradeLevel}_${activeClass.sectionName}_${attendanceDate}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
   return (
     <div className="space-y-6" id="academics-module-container">
       
@@ -578,6 +971,15 @@ export default function AcademicsModule({
           <Award className="h-4 w-4" />
           Gradebook & Results
         </button>
+        <button
+          onClick={() => setActiveTab('exam-schedule')}
+          className={`px-4 py-2.5 text-xs font-semibold uppercase tracking-wider border-b-2 flex items-center gap-1.5 cursor-pointer ${
+            activeTab === 'exam-schedule' ? 'border-gold-400 text-gold-400' : 'border-transparent text-slate-400 hover:text-white'
+          }`}
+        >
+          <Clock className="h-4 w-4" />
+          Exam Schedule
+        </button>
       </div>
 
       {/* Main Tab Panels */}
@@ -585,29 +987,58 @@ export default function AcademicsModule({
         
         {/* TAB 1: Classes grid expandable list */}
         {activeTab === 'classes' && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {classes.map(cls => {
-              const isExpanded = expandedClassId === cls.id;
-              const classTeacher = teachers.find(t => t.id === cls.classTeacherId);
-              const classStudentsCount = cls.studentIds.length;
+          <div className="space-y-4">
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-navy-950 border border-navy-600/40 p-5 rounded-2xl">
+              <div>
+                <h3 className="text-base font-serif font-bold text-white">Institutional Grade & Class Divisions</h3>
+                <p className="text-xs text-slate-400 mt-0.5">Define custom class sections, configure seat limits, and assign faculty advisors to customize the workspace.</p>
+              </div>
+              <button
+                onClick={() => setIsAddClassModalOpen(true)}
+                className="px-4 py-2 bg-gold-400 hover:bg-gold-500 text-navy-950 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-md shadow-gold-400/10 self-end sm:self-auto"
+              >
+                <Plus className="h-4 w-4" />
+                Add Class Division
+              </button>
+            </div>
 
-              return (
-                <div key={cls.id} className="bg-navy-800 border border-navy-600 rounded-2xl overflow-hidden hover:border-gold-400/20 transition-all">
-                  <div 
-                    onClick={() => setExpandedClassId(isExpanded ? null : cls.id)}
-                    className="p-5 flex items-center justify-between cursor-pointer"
-                  >
-                    <div>
-                      <h3 className="font-serif text-lg font-bold text-white">{cls.gradeLevel} - Section {cls.sectionName}</h3>
-                      <p className="text-xs text-slate-400 mt-1">Class Advisor: {classTeacher?.name || 'Unassigned'} | Room: {cls.roomNo}</p>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              {classes.map(cls => {
+                const isExpanded = expandedClassId === cls.id;
+                const classTeacher = teachers.find(t => t.id === cls.classTeacherId);
+                const classStudentsCount = cls.studentIds.length;
+
+                return (
+                  <div key={cls.id} className="bg-navy-800 border border-navy-600 rounded-2xl overflow-hidden hover:border-gold-400/20 transition-all">
+                    <div 
+                      onClick={() => setExpandedClassId(isExpanded ? null : cls.id)}
+                      className="p-5 flex items-center justify-between cursor-pointer"
+                    >
+                      <div>
+                        <h3 className="font-serif text-lg font-bold text-white">{cls.gradeLevel} - Section {cls.sectionName}</h3>
+                        <p className="text-xs text-slate-400 mt-1">Class Advisor: {classTeacher?.name || 'Unassigned'} | Room: {cls.roomNo}</p>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <span className="text-[11px] font-bold font-mono text-gold-400 bg-gold-400/10 border border-gold-400/20 px-2 py-0.5 rounded-full">
+                          {classStudentsCount} / {cls.capacity} Enrolled
+                        </span>
+                        
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (confirm(`Are you sure you want to permanently delete class division: ${cls.gradeLevel} - Section ${cls.sectionName}?`)) {
+                              onDeleteClass(cls.id);
+                            }
+                          }}
+                          className="p-1.5 bg-red-400/10 text-red-400 hover:bg-red-400/20 rounded-lg border border-red-400/20 cursor-pointer transition"
+                          title="Delete Class Division"
+                        >
+                          <Trash className="h-4 w-4" />
+                        </button>
+
+                        {isExpanded ? <ChevronUp className="h-4.5 w-4.5 text-slate-400" /> : <ChevronDown className="h-4.5 w-4.5 text-slate-400" />}
+                      </div>
                     </div>
-                    <div className="flex items-center gap-3">
-                      <span className="text-[11px] font-bold font-mono text-gold-400 bg-gold-400/10 border border-gold-400/20 px-2 py-0.5 rounded-full">
-                        {classStudentsCount} / {cls.capacity} Enrolled
-                      </span>
-                      {isExpanded ? <ChevronUp className="h-4.5 w-4.5 text-slate-400" /> : <ChevronDown className="h-4.5 w-4.5 text-slate-400" />}
-                    </div>
-                  </div>
 
                   {/* Expanded list of enrolled student lines */}
                   {isExpanded && (
@@ -632,7 +1063,8 @@ export default function AcademicsModule({
               );
             })}
           </div>
-        )}
+        </div>
+      )}
 
         {/* TAB 2: Timetable week grid view */}
         {activeTab === 'timetable' && (
@@ -1014,17 +1446,39 @@ export default function AcademicsModule({
                         onChange={(e) => setAttendanceDate(e.target.value)}
                         className="bg-navy-950 border border-navy-600 rounded-xl px-3 py-1 text-xs text-white font-mono"
                       />
+                      <button
+                        onClick={() => setAttendanceDate(new Date().toISOString().split('T')[0])}
+                        className="px-2 py-1 bg-navy-900 border border-navy-600 hover:border-gold-400/40 rounded-xl text-[10px] font-bold font-mono text-gold-400 cursor-pointer transition"
+                        title="Set to Today"
+                      >
+                        Today 📅
+                      </button>
                     </div>
                   </div>
 
                   <div className="flex gap-2 w-full sm:w-auto justify-end">
+                    <button
+                      onClick={() => {
+                        setNewRegStudentName('');
+                        setNewRegStudentAdm(`ADM${Math.floor(100000 + Math.random() * 900000)}`);
+                        setNewRegStudentStatus('Present');
+                        setIsAddRegisterStudentOpen(true);
+                      }}
+                      className="px-3.5 py-1.5 bg-gold-400 text-navy-950 hover:bg-gold-500 rounded-xl text-xs font-bold transition flex items-center gap-1 cursor-pointer shadow-md shadow-gold-400/10"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Add Student to Register
+                    </button>
                     <button
                       onClick={handleBulkMarkPresent}
                       className="px-3.5 py-1.5 bg-navy-900 border border-navy-600 rounded-xl text-xs text-white hover:bg-navy-950 flex items-center gap-1 font-semibold cursor-pointer"
                     >
                       🟢 Bulk Mark Present
                     </button>
-                    <button className="px-3 py-1.5 bg-navy-900 border border-navy-600 rounded-xl text-xs text-slate-400 hover:text-white flex items-center gap-1">
+                    <button 
+                      onClick={handleExportAttendanceCSV}
+                      className="px-3 py-1.5 bg-navy-900 border border-navy-600 rounded-xl text-xs text-slate-400 hover:text-white flex items-center gap-1 cursor-pointer"
+                    >
                       <FileSpreadsheet className="h-4 w-4 text-emerald-400" /> Export CSV
                     </button>
                   </div>
@@ -1321,7 +1775,592 @@ export default function AcademicsModule({
           </div>
         )}
 
+        {/* TAB 5: Exam Schedule Management & Planning */}
+        {activeTab === 'exam-schedule' && (
+          <div className="space-y-6">
+            
+            {/* Action Bar (Filters + New + Export) */}
+            <div className="bg-navy-800 border border-navy-600 rounded-2xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div className="flex flex-wrap items-center gap-3.5">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs text-slate-400 font-mono">CLASS DIVISION:</span>
+                  <select
+                    value={selectedSchedClassFilter}
+                    onChange={(e) => setSelectedSchedClassFilter(e.target.value)}
+                    className="bg-navy-950 border border-navy-600 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-gold-400"
+                    id="exam-schedule-class-filter"
+                  >
+                    <option value="all">All Grades & Classes</option>
+                    {classes.map(c => (
+                      <option key={c.id} value={c.id}>{c.gradeLevel} - {c.sectionName}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs text-slate-400 font-mono">EXAM TYPE:</span>
+                  <select
+                    value={selectedSchedTypeFilter}
+                    onChange={(e) => setSelectedSchedTypeFilter(e.target.value)}
+                    className="bg-navy-950 border border-navy-600 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-gold-400"
+                    id="exam-schedule-type-filter"
+                  >
+                    <option value="all">All Exam Categories</option>
+                    <option value="Quiz">Quiz</option>
+                    <option value="Mid-Term">Mid-Term</option>
+                    <option value="Final">Final</option>
+                    <option value="Standardized">Standardized</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-3 self-end md:self-auto">
+                <button
+                  onClick={downloadExamSchedulePdf}
+                  className="px-4 py-2 bg-navy-900 border border-navy-600 hover:border-gold-400 hover:bg-navy-950 text-gold-400 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"
+                  id="exam-schedule-export-btn"
+                >
+                  <Download className="h-4 w-4" />
+                  Export Schedule
+                </button>
+                {userRole === 'Admin' && (
+                  <button
+                    onClick={handleNewScheduleClick}
+                    className="px-4 py-2 bg-gold-400 hover:bg-gold-500 text-navy-950 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-md shadow-gold-400/10"
+                    id="exam-schedule-new-btn"
+                  >
+                    <Plus className="h-4 w-4" />
+                    Set Exam Schedule
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Overview Stats Cards */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4" id="exam-schedule-stats">
+              <div className="bg-navy-950 p-4 rounded-2xl border border-navy-600/30">
+                <p className="text-[10px] text-slate-400 font-mono uppercase tracking-wider">Total Scheduled</p>
+                <p className="text-2xl font-serif font-bold text-white mt-1">
+                  {examSchedules.length}
+                </p>
+              </div>
+              <div className="bg-navy-950 p-4 rounded-2xl border border-navy-600/30">
+                <p className="text-[10px] text-slate-400 font-mono uppercase tracking-wider">Upcoming Exams</p>
+                <p className="text-2xl font-serif font-bold text-emerald-400 mt-1">
+                  {examSchedules.filter(s => new Date(s.date) >= new Date(new Date().toISOString().split('T')[0])).length}
+                </p>
+              </div>
+              <div className="bg-navy-950 p-4 rounded-2xl border border-navy-600/30">
+                <p className="text-[10px] text-slate-400 font-mono uppercase tracking-wider">Rooms Assigned</p>
+                <p className="text-2xl font-serif font-bold text-gold-400 mt-1">
+                  {new Set(examSchedules.map(s => s.room).filter(Boolean)).size}
+                </p>
+              </div>
+              <div className="bg-navy-950 p-4 rounded-2xl border border-navy-600/30">
+                <p className="text-[10px] text-slate-400 font-mono uppercase tracking-wider">Conflict Warnings</p>
+                <p className="text-2xl font-serif font-bold text-red-400 mt-1">
+                  {examSchedules.reduce((acc, current) => acc + (getScheduleConflicts(current, current.id).length > 0 ? 1 : 0), 0) / 2}
+                </p>
+              </div>
+            </div>
+
+            {/* Read-Only Banner if not Admin */}
+            {userRole !== 'Admin' && (
+              <div className="bg-blue-500/10 border border-blue-500/20 text-blue-300 px-4 py-3 rounded-xl text-xs flex items-center gap-2">
+                <AlertCircle className="h-4 w-4 text-blue-400 shrink-0" />
+                <p><strong>Viewing Exam Schedule (Read-Only)</strong> — You are logged in as a {userRole}. Only school Administrators are authorized to schedule, adjust, or delete exam rosters.</p>
+              </div>
+            )}
+
+            {/* Main Timelines Card */}
+            <div className="bg-navy-800 border border-navy-600 rounded-2xl p-5 space-y-4">
+              <div>
+                <h3 className="text-base font-serif font-bold text-white">Roster Calendar & Room Assignments</h3>
+                <p className="text-xs text-slate-400 mt-0.5">Below is the master roster of examination dates, duration caps, and location logistics.</p>
+              </div>
+
+              {/* Roster Grid */}
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4" id="exam-schedule-roster-grid">
+                {examSchedules
+                  .filter(s => {
+                    const classMatch = selectedSchedClassFilter === 'all' || s.classId === selectedSchedClassFilter;
+                    const typeMatch = selectedSchedTypeFilter === 'all' || s.type === selectedSchedTypeFilter;
+                    return classMatch && typeMatch;
+                  })
+                  .sort((a, b) => {
+                    const dateDiff = a.date.localeCompare(b.date);
+                    if (dateDiff !== 0) return dateDiff;
+                    return a.startTime.localeCompare(b.startTime);
+                  })
+                  .map(sched => {
+                    const cls = classes.find(c => c.id === sched.classId);
+                    const conflicts = getScheduleConflicts(sched, sched.id);
+                    const isPast = new Date(sched.date) < new Date(new Date().toISOString().split('T')[0]);
+
+                    return (
+                      <div 
+                        key={sched.id} 
+                        className={`bg-navy-950 border rounded-2xl p-4 flex flex-col justify-between space-y-4 transition hover:border-navy-500 relative overflow-hidden ${
+                          conflicts.length > 0 
+                            ? 'border-red-500/50 hover:border-red-400 shadow-md shadow-red-500/5' 
+                            : 'border-navy-600/40'
+                        } ${isPast ? 'opacity-65' : ''}`}
+                        id={`exam-schedule-card-${sched.id}`}
+                      >
+                        {/* Type badge on card top */}
+                        <div className="flex items-center justify-between">
+                          <span className={`px-2.5 py-1 rounded-lg text-[9px] font-bold tracking-wider uppercase font-mono ${
+                            sched.type === 'Final' ? 'bg-blue-500/10 text-blue-300 border border-blue-500/20' :
+                            sched.type === 'Mid-Term' ? 'bg-gold-500/10 text-gold-300 border border-gold-500/20' :
+                            sched.type === 'Quiz' ? 'bg-purple-500/10 text-purple-300 border border-purple-500/20' :
+                            'bg-slate-500/10 text-slate-300 border border-slate-500/20'
+                          }`}>
+                            {sched.type} Exam
+                          </span>
+
+                          {userRole === 'Admin' && (
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                onClick={() => handleEditScheduleClick(sched)}
+                                className="p-1.5 hover:bg-navy-900 text-slate-400 hover:text-white rounded-lg transition cursor-pointer animate-none"
+                                title="Edit Schedule Entry"
+                              >
+                                <Edit2 className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                onClick={() => handleDeleteSchedule(sched.id)}
+                                className="p-1.5 hover:bg-red-950/40 text-slate-400 hover:text-red-400 rounded-lg transition cursor-pointer animate-none"
+                                title="Remove Entry"
+                              >
+                                <Trash className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Subject and Class Details */}
+                        <div>
+                          <h4 className="text-sm font-bold text-white tracking-tight">{sched.subject}</h4>
+                          <p className="text-xs text-slate-400 font-mono mt-0.5">
+                            🎓 {cls ? `${cls.gradeLevel} - Section ${cls.sectionName}` : 'Unassigned Class'}
+                          </p>
+                        </div>
+
+                        {/* Logistics info */}
+                        <div className="border-t border-navy-600/40 pt-3 space-y-1.5 text-xs text-slate-300 font-mono">
+                          <div className="flex items-center gap-2">
+                            <CalendarDays className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                            <span>{new Date(sched.date).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}</span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <Clock className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                            <span>{sched.startTime} ({sched.duration} mins duration)</span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs text-slate-400 font-mono shrink-0">🏫 ROOM:</span>
+                            <span className="text-gold-400 font-bold">{sched.room || 'Unassigned'}</span>
+                          </div>
+                        </div>
+
+                        {/* Conflicts notice */}
+                        {conflicts.length > 0 && (
+                          <div className="bg-red-500/10 border border-red-500/20 rounded-xl p-2 text-[10px] text-red-300 space-y-1">
+                            <div className="flex items-center gap-1 font-bold">
+                              <AlertTriangle className="h-3.5 w-3.5 text-red-400" />
+                              <span>Planning Conflict!</span>
+                            </div>
+                            {conflicts.map((c, i) => <p key={i} className="leading-tight text-[9px]">{c}</p>)}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+
+                {examSchedules.filter(s => {
+                  const classMatch = selectedSchedClassFilter === 'all' || s.classId === selectedSchedClassFilter;
+                  const typeMatch = selectedSchedTypeFilter === 'all' || s.type === selectedSchedTypeFilter;
+                  return classMatch && typeMatch;
+                }).length === 0 && (
+                  <div className="col-span-full py-12 flex flex-col items-center justify-center text-center space-y-2.5">
+                    <CalendarDays className="h-10 w-10 text-slate-500 stroke-1" />
+                    <div>
+                      <p className="text-sm font-semibold text-slate-300">No examination schedules mapped</p>
+                      <p className="text-xs text-slate-500">Refine class filters or construct a new slot if you have Administrative credentials.</p>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
       </div>
+
+      {/* Attendance Register Add Student Modal */}
+      {isAddRegisterStudentOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy-950/80 backdrop-blur-sm p-4 animate-fade-in">
+          <div className="bg-navy-800 border border-navy-600 rounded-3xl w-full max-w-md overflow-hidden shadow-2xl">
+            <div className="p-6 border-b border-navy-600 flex items-center justify-between bg-navy-900/60">
+              <h3 className="font-serif text-lg font-bold text-white">Add Student to Attendance Register</h3>
+              <button onClick={() => setIsAddRegisterStudentOpen(false)} className="text-slate-400 hover:text-white transition">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            
+            <form onSubmit={handleAddStudentToRegister} className="p-6 space-y-4">
+              <div className="space-y-1.5">
+                <label className="text-xs text-slate-400 font-mono">STUDENT NAME</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Alexander Pierce"
+                  value={newRegStudentName}
+                  onChange={(e) => setNewRegStudentName(e.target.value)}
+                  className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-gold-400"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs text-slate-400 font-mono">ADMISSION NO</label>
+                <input
+                  type="text"
+                  placeholder="e.g. ADM827410 (leave blank to auto-generate)"
+                  value={newRegStudentAdm}
+                  onChange={(e) => setNewRegStudentAdm(e.target.value)}
+                  className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3.5 py-2.5 text-sm text-white font-mono focus:outline-none focus:border-gold-400"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs text-slate-400 font-mono">INITIAL ATTENDANCE STATUS</label>
+                <select
+                  value={newRegStudentStatus}
+                  onChange={(e) => setNewRegStudentStatus(e.target.value as any)}
+                  className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-gold-400"
+                >
+                  <option value="Present">🟢 Present</option>
+                  <option value="Absent">🔴 Absent</option>
+                  <option value="Late">🟡 Late</option>
+                  <option value="Excused">🔵 Excused</option>
+                </select>
+              </div>
+
+              <div className="flex gap-3 pt-4 border-t border-navy-600/60">
+                <button
+                  type="button"
+                  onClick={() => setIsAddRegisterStudentOpen(false)}
+                  className="flex-1 py-2.5 bg-navy-900 border border-navy-600 rounded-xl text-xs font-semibold text-slate-300 hover:bg-navy-950"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 py-2.5 bg-gold-400 text-navy-950 hover:bg-gold-500 rounded-xl text-xs font-bold shadow-md shadow-gold-400/10"
+                >
+                  Add Student
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Class management modal */}
+      {isAddClassModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy-950/80 backdrop-blur-sm p-4 animate-fade-in">
+          <div className="bg-navy-800 border border-navy-600 rounded-3xl w-full max-w-md overflow-hidden shadow-2xl">
+            <div className="p-6 border-b border-navy-600 flex items-center justify-between bg-navy-900/60">
+              <h3 className="font-serif text-lg font-bold text-white">Add New Class Division</h3>
+              <button onClick={() => setIsAddClassModalOpen(false)} className="text-slate-400 hover:text-white transition">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            
+            <form onSubmit={handleAddClassSubmit} className="p-6 space-y-4">
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs text-slate-400 font-mono">GRADE LEVEL</label>
+                  <select
+                    value={newClassGrade}
+                    onChange={(e) => setNewClassGrade(e.target.value)}
+                    className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none"
+                  >
+                    {['Grade 1', 'Grade 2', 'Grade 3', 'Grade 4', 'Grade 5', 'Grade 6', 'Grade 7', 'Grade 8', 'Grade 9', 'Grade 10', 'Grade 11', 'Grade 12'].map(g => (
+                      <option key={g} value={g}>{g}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs text-slate-400 font-mono">SECTION NAME</label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={3}
+                    placeholder="e.g. A"
+                    value={newClassSection}
+                    onChange={(e) => setNewClassSection(e.target.value.toUpperCase())}
+                    className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-gold-400"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs text-slate-400 font-mono">ROOM NO</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Room 304"
+                    value={newClassRoom}
+                    onChange={(e) => setNewClassRoom(e.target.value)}
+                    className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-gold-400"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs text-slate-400 font-mono">CLASS CAPACITY</label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="100"
+                    required
+                    value={newClassCapacity}
+                    onChange={(e) => setNewClassCapacity(Number(e.target.value))}
+                    className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-gold-400"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs text-slate-400 font-mono">CLASS ADVISOR</label>
+                <select
+                  value={newClassTeacherId}
+                  onChange={(e) => setNewClassTeacherId(e.target.value)}
+                  className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-gold-400"
+                >
+                  <option value="">Unassigned</option>
+                  {teachers.map(t => (
+                    <option key={t.id} value={t.id}>{t.name} ({t.department})</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex gap-3 pt-4 border-t border-navy-600/60">
+                <button
+                  type="button"
+                  onClick={() => setIsAddClassModalOpen(false)}
+                  className="flex-1 py-2.5 bg-navy-900 border border-navy-600 rounded-xl text-xs font-semibold text-slate-300 hover:bg-navy-950"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 py-2.5 bg-gold-400 text-navy-950 hover:bg-gold-500 rounded-xl text-xs font-bold shadow-md shadow-gold-400/10"
+                >
+                  Add Class
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Exam Scheduling Add/Edit Modal */}
+      {isScheduleModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy-950/80 backdrop-blur-sm p-4 animate-fade-in" id="exam-schedule-modal">
+          <div className="bg-navy-800 border border-navy-600 rounded-3xl w-full max-w-md overflow-hidden shadow-2xl">
+            <div className="p-6 border-b border-navy-600 flex items-center justify-between bg-navy-900/60">
+              <h3 className="font-serif text-lg font-bold text-white">
+                {editingScheduleId ? 'Edit Exam Schedule Entry' : 'Schedule New Examination'}
+              </h3>
+              <button 
+                onClick={() => setIsScheduleModalOpen(false)} 
+                className="text-slate-400 hover:text-white transition cursor-pointer"
+                id="close-exam-schedule-modal"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            
+            <form onSubmit={handleSaveSchedule} className="p-6 space-y-4">
+              
+              {/* Select Class */}
+              <div className="space-y-1.5">
+                <label className="text-xs text-slate-400 font-mono">TARGET CLASS DIVISION</label>
+                <select
+                  value={scheduleForm.classId}
+                  onChange={(e) => setScheduleForm(prev => ({ ...prev, classId: e.target.value }))}
+                  className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-gold-400 font-sans"
+                  required
+                >
+                  {classes.map(c => (
+                    <option key={c.id} value={c.id}>{c.gradeLevel} - {c.sectionName}</option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Select Subject */}
+              <div className="space-y-1.5">
+                <label className="text-xs text-slate-400 font-mono font-bold">EXAMINATION SUBJECT</label>
+                <select
+                  value={scheduleForm.subject}
+                  onChange={(e) => setScheduleForm(prev => ({ ...prev, subject: e.target.value }))}
+                  className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-gold-400"
+                >
+                  {timetableSubjects.map(sub => (
+                    <option key={sub.name} value={sub.name}>{sub.name}</option>
+                  ))}
+                  <option value="Custom">Custom Subject...</option>
+                </select>
+                {/* Fallback Custom subject input if "Custom" is selected */}
+                {!timetableSubjects.some(s => s.name === scheduleForm.subject) && scheduleForm.subject !== 'Custom' && (
+                  <input
+                    type="text"
+                    placeholder="Enter custom subject title..."
+                    value={scheduleForm.subject}
+                    onChange={(e) => setScheduleForm(prev => ({ ...prev, subject: e.target.value }))}
+                    className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3.5 py-2.5 mt-1.5 text-sm text-white focus:outline-none focus:border-gold-400"
+                    required
+                  />
+                )}
+                {scheduleForm.subject === 'Custom' && (
+                  <input
+                    type="text"
+                    placeholder="Enter custom subject title..."
+                    defaultValue=""
+                    onChange={(e) => setScheduleForm(prev => ({ ...prev, subject: e.target.value }))}
+                    className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3.5 py-2.5 mt-1.5 text-sm text-white focus:outline-none focus:border-gold-400"
+                    required
+                  />
+                )}
+              </div>
+
+              {/* Exam Category */}
+              <div className="space-y-1.5">
+                <label className="text-xs text-slate-400 font-mono font-bold">EXAM CATEGORY</label>
+                <div className="grid grid-cols-4 gap-2">
+                  {(['Quiz', 'Mid-Term', 'Final', 'Standardized'] as const).map(cat => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setScheduleForm(prev => ({ ...prev, type: cat }))}
+                      className={`py-2 px-1 text-[10px] font-bold border rounded-lg transition ${
+                        scheduleForm.type === cat
+                          ? 'bg-gold-400/10 text-gold-300 border-gold-400'
+                          : 'bg-navy-950 border-navy-600 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Date and Start Time */}
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs text-slate-400 font-mono font-bold font-bold">EXAM DATE</label>
+                  <input
+                    type="date"
+                    required
+                    value={scheduleForm.date}
+                    onChange={(e) => setScheduleForm(prev => ({ ...prev, date: e.target.value }))}
+                    className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-gold-400 font-mono"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs text-slate-400 font-mono font-bold font-bold">START TIME</label>
+                  <input
+                    type="time"
+                    required
+                    value={scheduleForm.startTime}
+                    onChange={(e) => setScheduleForm(prev => ({ ...prev, startTime: e.target.value }))}
+                    className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-gold-400 font-mono"
+                  />
+                </div>
+              </div>
+
+              {/* Duration and Room */}
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs text-slate-400 font-mono font-bold">DURATION (MINS)</label>
+                  <input
+                    type="number"
+                    min="10"
+                    max="600"
+                    required
+                    value={scheduleForm.duration}
+                    onChange={(e) => setScheduleForm(prev => ({ ...prev, duration: Number(e.target.value) }))}
+                    className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-gold-400 font-mono"
+                  />
+                  {/* Quick duration presets */}
+                  <div className="flex gap-1.5 mt-1.5">
+                    {[60, 90, 120, 180].map(mins => (
+                      <button
+                        key={mins}
+                        type="button"
+                        onClick={() => setScheduleForm(prev => ({ ...prev, duration: mins }))}
+                        className="py-0.5 px-1 bg-navy-900 border border-navy-600/60 rounded text-[9px] text-slate-400 hover:text-white hover:border-slate-400 transition"
+                      >
+                        {mins}m
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs text-slate-400 font-mono font-bold">ROOM ASSIGNMENT</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Room 101"
+                    value={scheduleForm.room}
+                    onChange={(e) => setScheduleForm(prev => ({ ...prev, room: e.target.value }))}
+                    className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-gold-400 font-mono"
+                  />
+                </div>
+              </div>
+
+              {/* Conflict Watch Block */}
+              {(() => {
+                const conflicts = getScheduleConflicts(scheduleForm, editingScheduleId || undefined);
+                if (conflicts.length === 0) return null;
+                return (
+                  <div className="bg-red-500/10 border border-red-500/20 rounded-xl p-3 text-[10.5px] text-red-300 space-y-1 mt-2">
+                    <div className="flex items-center gap-1.5 font-bold text-red-400">
+                      <AlertTriangle className="h-4 w-4 shrink-0" />
+                      <span>Scheduling Overlap Detected!</span>
+                    </div>
+                    {conflicts.map((c, i) => <p key={i} className="leading-tight text-[9px]">{c}</p>)}
+                    <p className="text-[9.5px] text-slate-400 italic pt-1 border-t border-red-500/10 mt-1">
+                      Note: You can still submit, but room bookings and class hours will conflict.
+                    </p>
+                  </div>
+                );
+              })()}
+
+              <div className="flex gap-3 pt-4 border-t border-navy-600/60 font-sans">
+                <button
+                  type="button"
+                  onClick={() => setIsScheduleModalOpen(false)}
+                  className="flex-1 py-2.5 bg-navy-900 border border-navy-600 rounded-xl text-xs font-semibold text-slate-300 hover:bg-navy-950 transition cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 py-2.5 bg-gold-400 text-navy-950 hover:bg-gold-500 rounded-xl text-xs font-bold shadow-md shadow-gold-400/10 transition cursor-pointer"
+                >
+                  {editingScheduleId ? 'Update Slot' : 'Confirm Schedule'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
     </div>
   );
 }

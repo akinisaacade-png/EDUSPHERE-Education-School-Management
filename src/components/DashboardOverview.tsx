@@ -144,6 +144,13 @@ export default function DashboardOverview({
                   <UserCheck className="h-3.5 w-3.5 text-emerald-400" />
                   Register Attendance
                 </button>
+                <button
+                  onClick={() => setCurrentModule('reports')}
+                  className="px-4 py-2 bg-navy-900 text-white hover:bg-navy-950 rounded-xl font-semibold text-xs transition border border-navy-600 flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Activity className="h-3.5 w-3.5 text-gold-400" />
+                  Analytics Reports
+                </button>
               </>
             )}
 

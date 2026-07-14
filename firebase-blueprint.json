@@ -14,7 +14,8 @@
         "email": { "type": "string" },
         "phone": { "type": "string" },
         "website": { "type": "string" },
-        "accreditationCode": { "type": "string" }
+        "accreditationCode": { "type": "string" },
+        "feeReminderEmailsEnabled": { "type": "boolean" }
       },
       "required": ["id", "name"]
     },

@@ -13,6 +13,7 @@ import CommunicationModule from './components/CommunicationModule';
 import SystemModule from './components/SystemModule';
 import SchoolProfile from './components/SchoolProfile';
 import SubscriptionModule from './components/SubscriptionModule';
+import ReportsModule from './components/ReportsModule';
 import GeminiChatbot from './components/GeminiChatbot';
 import { 
   seedFirestoreIfEmpty, 
@@ -119,8 +120,7 @@ export default function App() {
     const calculateTrial = () => {
       let trialStart = localStorage.getItem('edu_trial_start');
       if (!trialStart) {
-        const defaultStart = new Date();
-        defaultStart.setDate(defaultStart.getDate() - 2); // 5 days remaining
+        const defaultStart = new Date(); // brand new 7-day trial starting today
         trialStart = defaultStart.toISOString();
         localStorage.setItem('edu_trial_start', trialStart);
       }
@@ -137,6 +137,23 @@ export default function App() {
     const interval = setInterval(calculateTrial, 1500);
     return () => clearInterval(interval);
   }, []);
+
+  const handleAdjustTrial = (daysAgo: number) => {
+    const adjustedDate = new Date();
+    adjustedDate.setDate(adjustedDate.getDate() - daysAgo);
+    localStorage.setItem('edu_trial_start', adjustedDate.toISOString());
+    
+    const remaining = Math.max(0, 7 - daysAgo);
+    setTrialDaysRemaining(remaining);
+    setIsTrialExpired(remaining <= 0);
+  };
+
+  // Auto-redirect to subscription tab if trial is expired and user is not subscribed
+  useEffect(() => {
+    if (!isSubscribed && isTrialExpired && currentModule !== 'subscription') {
+      setCurrentModule('subscription');
+    }
+  }, [isSubscribed, isTrialExpired, currentModule]);
 
   // Custom Sections Handlers (persisted in Firestore)
   const handleAddCustomSection = async (section: Omit<CustomSection, 'id' | 'createdAt'>) => {
@@ -177,7 +194,7 @@ export default function App() {
 
   // Mutators: Students Directory
   const handleAddStudent = async (newStudent: any) => {
-    const nextId = `stud-${Date.now()}`;
+    const nextId = newStudent.id || `stud-${Date.now()}`;
     const nextAdm = `ADM${Math.floor(100000 + Math.random() * 900000)}`;
     const studentWithMeta: Student = {
       id: nextId,
@@ -268,6 +285,11 @@ export default function App() {
     await addAuditLog('DELETE', 'Teacher Record', id);
   };
 
+  const handleDeleteMultipleTeachers = async (ids: string[]) => {
+    await deleteMultipleDocuments('teachers', ids);
+    ids.forEach(id => addAuditLog('DELETE', 'Bulk Teacher Record', id));
+  };
+
   // Mutators: Academics Classes
   const handleAddClass = async (newC: Omit<ClassSection, 'id' | 'studentIds'>) => {
     const nextId = `class-${Date.now()}`;
@@ -283,6 +305,11 @@ export default function App() {
   const handleDeleteClass = async (id: string) => {
     await deleteDocument('classes', id);
     await addAuditLog('DELETE', 'Class Division', id);
+  };
+
+  const handleUpdateClass = async (updated: ClassSection) => {
+    await addOrUpdateDocument('classes', updated.id, updated);
+    await addAuditLog('UPDATE', 'Class Division', updated.id);
   };
 
   const handleAddTimetableSlot = async (newSlot: any) => {
@@ -392,6 +419,8 @@ export default function App() {
         currentModule={currentModule}
         setCurrentModule={setCurrentModule}
         userRole={userRole}
+        isSubscribed={isSubscribed}
+        isTrialExpired={isTrialExpired}
       />
 
       {/* 2. Main content area offset by sidebar width (60rem/15rem/240px) */}
@@ -411,18 +440,41 @@ export default function App() {
           
           {/* Free Trial Active Warning Banner */}
           {!isSubscribed && !isTrialExpired && (
-            <div className="bg-amber-500/15 border border-amber-500/35 text-amber-300 text-xs rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-md" id="trial-active-warning-banner">
+            <div 
+              className={`border text-xs rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-md transition-all duration-300 ${
+                trialDaysRemaining <= 3
+                  ? 'bg-rose-500/15 border-rose-500/40 text-rose-300 animate-pulse'
+                  : 'bg-amber-500/15 border-amber-500/35 text-amber-300'
+              }`} 
+              id="trial-active-warning-banner"
+            >
               <div className="flex items-center gap-2.5">
-                <div className="p-1.5 bg-amber-500/10 text-amber-400 rounded-lg">
-                  <span>⏳</span>
+                <div className={`p-1.5 rounded-lg ${
+                  trialDaysRemaining <= 3 
+                    ? 'bg-rose-500/10 text-rose-400' 
+                    : 'bg-amber-500/10 text-amber-400'
+                }`}>
+                  <span>⚠️</span>
                 </div>
                 <span>
-                  <strong>Free Trial Mode Active:</strong> You have <strong className="text-white font-mono">{trialDaysRemaining} days</strong> remaining in your complimentary grace window. Subscribe to prevent service interruption.
+                  {trialDaysRemaining <= 3 ? (
+                    <span>
+                      <strong>⚠️ ADVANCE NOTICE:</strong> Your 7-Day Free Trial is about to expire! Only <strong className="text-white font-mono">{trialDaysRemaining} days</strong> left. Upgrade now to preserve full workspace access.
+                    </span>
+                  ) : (
+                    <span>
+                      <strong>Free Trial Mode Active:</strong> You have <strong className="text-white font-mono">{trialDaysRemaining} days</strong> remaining in your complimentary grace window. Subscribe to prevent service interruption.
+                    </span>
+                  )}
                 </span>
               </div>
               <button
                 onClick={() => setCurrentModule('subscription')}
-                className="text-[10px] font-bold bg-amber-400 text-navy-950 px-3.5 py-1.5 rounded-lg hover:bg-amber-300 transition shrink-0 cursor-pointer text-center font-mono"
+                className={`text-[10px] font-bold px-3.5 py-1.5 rounded-lg transition shrink-0 cursor-pointer text-center font-mono ${
+                  trialDaysRemaining <= 3
+                    ? 'bg-rose-500 text-white hover:bg-rose-400'
+                    : 'bg-amber-400 text-navy-950 hover:bg-amber-300'
+                }`}
               >
                 UPGRADE TO VIP PREMIUM
               </button>
@@ -553,22 +605,27 @@ export default function App() {
               onAddTeacher={handleAddTeacher}
               onEditTeacher={handleEditTeacher}
               onDeleteTeacher={handleDeleteTeacher}
+              onDeleteMultipleTeachers={handleDeleteMultipleTeachers}
             />
           )}
 
           {/* Routing shortcuts that point to sub tabs inside Academics Module */}
-          {['classes', 'timetable', 'attendance', 'exams'].includes(currentModule) && (
+          {['classes', 'timetable', 'attendance', 'exams', 'exam-schedule'].includes(currentModule) && (
             <AcademicsModule
               classes={classes}
               teachers={teachers}
               students={students}
               onAddClass={handleAddClass}
               onDeleteClass={handleDeleteClass}
+              onUpdateClass={handleUpdateClass}
+              onAddStudent={handleAddStudent}
               timetableSlots={timetableSlots}
               onAddTimetableSlot={handleAddTimetableSlot}
               onDeleteTimetableSlot={handleDeleteTimetableSlot}
               onAddAnnouncement={handleAddAnnouncement}
               onSendMessage={handleSendMessage}
+              userRole={userRole}
+              currentModule={currentModule}
             />
           )}
 
@@ -578,6 +635,14 @@ export default function App() {
               students={students}
               onRecordPayment={handleRecordPayment}
               onAddInvoice={handleAddInvoice}
+            />
+          )}
+
+          {currentModule === 'reports' && (
+            <ReportsModule
+              students={students}
+              classes={classes}
+              invoices={invoices}
             />
           )}
 
@@ -652,6 +717,9 @@ export default function App() {
               isSubscribed={isSubscribed}
               setIsSubscribed={setIsSubscribed}
               userRole={userRole}
+              trialDaysRemaining={trialDaysRemaining}
+              isTrialExpired={isTrialExpired}
+              onAdjustTrial={handleAdjustTrial}
             />
           )}
 

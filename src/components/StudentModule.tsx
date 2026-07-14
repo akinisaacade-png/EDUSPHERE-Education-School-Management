@@ -255,18 +255,83 @@ export default function StudentModule({
         const line = lines[i].trim();
         if (!line) continue;
         
-        const cols = line.split(',');
-        if (cols.length >= 4) {
+        // Robust CSV line parser supporting quoted fields
+        const cols: string[] = [];
+        let current = '';
+        let inQuotes = false;
+        for (let j = 0; j < line.length; j++) {
+          const char = line[j];
+          if (char === '"') {
+            inQuotes = !inQuotes;
+          } else if (char === ',' && !inQuotes) {
+            cols.push(current.trim().replace(/^"|"$/g, ''));
+            current = '';
+          } else {
+            current += char;
+          }
+        }
+        cols.push(current.trim().replace(/^"|"$/g, ''));
+
+        if (cols.length >= 1) {
+          const rawName = cols[0] || '';
+          const rawEmail = cols[1] || '';
+          const rawPhone = cols[2] || '';
+          const rawGrade = cols[3] || '';
+          const rawSection = cols[4] || 'A';
+          const rawDob = cols[5] || '';
+          const rawStatus = cols[6] || 'Active';
+
+          const errors: string[] = [];
+
+          // 1. Validate Name
+          if (!rawName) {
+            errors.push('Name is required');
+          } else if (rawName.length < 2) {
+            errors.push('Name must be at least 2 characters');
+          }
+
+          // 2. Validate Email
+          if (!rawEmail) {
+            errors.push('Email is required');
+          } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)) {
+            errors.push('Invalid email format');
+          }
+
+          // 3. Normalize & Validate Grade Level
+          let finalGrade = rawGrade;
+          if (rawGrade) {
+            const numStr = rawGrade.replace(/\D/g, '');
+            if (numStr) {
+              finalGrade = `Grade ${numStr}`;
+            } else if (!rawGrade.startsWith('Grade')) {
+              finalGrade = `Grade ${rawGrade}`;
+            }
+          } else {
+            finalGrade = 'Grade 10'; // default fallback
+          }
+
+          const validGrades = ['Grade 1', 'Grade 2', 'Grade 3', 'Grade 4', 'Grade 5', 'Grade 6', 'Grade 7', 'Grade 8', 'Grade 9', 'Grade 10', 'Grade 11', 'Grade 12'];
+          if (!validGrades.includes(finalGrade)) {
+            errors.push(`Invalid grade level: ${rawGrade} (must be Grade 1-12)`);
+          }
+
+          // 4. Validate DOB
+          if (rawDob && isNaN(Date.parse(rawDob))) {
+            errors.push('Invalid DOB format (use YYYY-MM-DD)');
+          }
+
           importedList.push({
-            name: cols[0]?.replace(/"/g, '') || 'Imported Student',
-            email: cols[1]?.replace(/"/g, '') || 'imported@edusphere.edu',
-            phone: cols[2]?.replace(/"/g, '') || '555-0100',
-            gradeLevel: cols[3]?.replace(/"/g, '') || 'Grade 10',
-            section: cols[4]?.replace(/"/g, '') || 'A',
-            dob: cols[5]?.replace(/"/g, '') || '2010-01-01',
-            status: cols[6]?.replace(/"/g, '') || 'Active',
+            name: rawName || 'Unknown Student',
+            email: rawEmail || 'unknown@school.edu',
+            phone: rawPhone || '555-0100',
+            gradeLevel: finalGrade,
+            section: rawSection || 'A',
+            dob: rawDob || '2010-01-01',
+            status: rawStatus || 'Active',
             admissionNo: `ADM${Math.floor(100000 + Math.random() * 900000)}`,
-            enrollDate: new Date().toISOString().split('T')[0]
+            enrollDate: new Date().toISOString().split('T')[0],
+            errors,
+            isValid: errors.length === 0
           });
         }
       }
@@ -1928,6 +1993,7 @@ export default function StudentModule({
                     <th className="p-4">Photo & Name</th>
                     <th className="p-4">Student ID</th>
                     <th className="p-4">Grade & Sec</th>
+                    <th className="p-4">Status</th>
                     <th className="p-4">Attendance Rate</th>
                     <th className="p-4">Fee Status</th>
                     <th className="p-4 text-right">Actions</th>
@@ -1977,6 +2043,17 @@ export default function StudentModule({
                       <td className="p-4">
                         <span className="text-xs text-white font-medium">
                           {student.gradeLevel} - {student.section}
+                        </span>
+                      </td>
+                      <td className="p-4">
+                        <span className={`px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider font-mono border ${
+                          student.status === 'Active' ? 'bg-emerald-400/10 text-emerald-400 border-emerald-400/20' :
+                          student.status === 'Graduated' ? 'bg-blue-400/10 text-blue-300 border-blue-400/20' :
+                          student.status === 'Inactive' ? 'bg-slate-500/10 text-slate-300 border-slate-500/20' :
+                          student.status === 'Suspended' ? 'bg-red-400/10 text-red-400 border-red-400/20' :
+                          'bg-amber-400/10 text-amber-300 border-amber-400/20'
+                        }`}>
+                          {student.status || 'Active'}
                         </span>
                       </td>
                       <td className="p-4">
@@ -2040,7 +2117,7 @@ export default function StudentModule({
                   ))}
                   {filteredStudents.length === 0 && (
                     <tr>
-                      <td colSpan={7} className="p-8 text-center text-slate-400 text-xs">
+                      <td colSpan={8} className="p-8 text-center text-slate-400 text-xs">
                         No students matching the criteria were found in directory.
                       </td>
                     </tr>
@@ -2159,15 +2236,30 @@ export default function StudentModule({
                     <th className="p-2.5">Email</th>
                     <th className="p-2.5">Grade</th>
                     <th className="p-2.5">Division</th>
+                    <th className="p-2.5">Validation Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-navy-600/30 text-white">
                   {csvPreviewList.map((row, idx) => (
-                    <tr key={idx} className="hover:bg-navy-850/40">
+                    <tr key={idx} className={`hover:bg-navy-850/40 ${row.isValid ? '' : 'bg-red-500/5'}`}>
                       <td className="p-2.5 font-medium">{row.name}</td>
                       <td className="p-2.5 font-mono text-slate-300">{row.email}</td>
                       <td className="p-2.5">{row.gradeLevel}</td>
                       <td className="p-2.5">Section {row.section}</td>
+                      <td className="p-2.5">
+                        {row.isValid ? (
+                          <span className="inline-flex items-center gap-1 text-[10px] bg-emerald-400/10 text-emerald-400 border border-emerald-400/20 px-2 py-0.5 rounded font-bold font-mono">
+                            ✓ Valid
+                          </span>
+                        ) : (
+                          <div className="space-y-0.5">
+                            <span className="inline-flex items-center gap-1 text-[10px] bg-red-400/10 text-red-400 border border-red-400/20 px-2 py-0.5 rounded font-bold font-mono">
+                              ✗ Invalid
+                            </span>
+                            <p className="text-[9px] text-red-300 leading-none">{row.errors.join(', ')}</p>
+                          </div>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -2186,9 +2278,16 @@ export default function StudentModule({
               </button>
               <button
                 onClick={() => {
-                  csvPreviewList.forEach(student => {
+                  const validStudents = csvPreviewList.filter(s => s.isValid);
+                  if (validStudents.length === 0) {
+                    alert('No valid student records found to import! Please fix the errors in your CSV and try again.');
+                    return;
+                  }
+                  
+                  validStudents.forEach(student => {
+                    const { errors, isValid, ...cleanStudent } = student;
                     onAddStudent({
-                      ...student,
+                      ...cleanStudent,
                       guardianName: 'Imported Guardian',
                       guardianEmail: 'guardian@imported.edu',
                       guardianPhone: '555-0100',
@@ -2196,13 +2295,14 @@ export default function StudentModule({
                       feePlan: 'Deferred Payment Plan'
                     });
                   });
+                  
                   setShowImportModal(false);
                   setCsvPreviewList([]);
-                  alert(`Successfully enrolled ${csvPreviewList.length} imported students!`);
+                  alert(`Successfully enrolled ${validStudents.length} imported students! ${csvPreviewList.length - validStudents.length} invalid rows were skipped.`);
                 }}
                 className="px-5 py-2 bg-gold-400 hover:bg-gold-500 text-navy-950 rounded-xl text-xs font-bold cursor-pointer transition shadow-lg shadow-gold-400/15"
               >
-                Confirm Bulk Enrolment
+                Confirm Bulk Enrolment ({csvPreviewList.filter(s => s.isValid).length} Valid)
               </button>
             </div>
           </div>
@@ -2360,6 +2460,20 @@ export default function StudentModule({
                         <option value="Deferred Payment Plan">Deferred Payment Plan (Overdue)</option>
                       </select>
                     </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-slate-400 mb-1.5 font-medium">Student Status *</label>
+                    <select
+                      value={formStudent.status || 'Active'}
+                      onChange={(e) => setFormStudent({ ...formStudent, status: e.target.value })}
+                      className="w-full bg-navy-950 border border-navy-600 rounded-xl px-3 py-2 text-white font-medium font-sans text-xs"
+                    >
+                      <option value="Active">Active</option>
+                      <option value="Inactive">Inactive</option>
+                      <option value="Graduated">Graduated</option>
+                      <option value="Suspended">Suspended</option>
+                    </select>
                   </div>
                 </div>
 

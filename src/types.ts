@@ -51,6 +51,7 @@ export interface SchoolProfile {
   termStructure?: 'Trimester' | 'Semester' | 'Yearly';
   departments?: SchoolDepartment[];
   policies?: SchoolPolicy[];
+  feeReminderEmailsEnabled?: boolean;
 }
 
 export interface Announcement {

@@ -140,6 +140,7 @@ export default function SchoolProfile({
     termStructure: profile.termStructure ?? 'Trimester',
     departments: profile.departments ?? DEFAULT_DEPARTMENTS,
     policies: profile.policies ?? DEFAULT_POLICIES,
+    feeReminderEmailsEnabled: profile.feeReminderEmailsEnabled ?? true,
   });
 
   useEffect(() => {
@@ -149,6 +150,7 @@ export default function SchoolProfile({
       termStructure: profile.termStructure ?? 'Trimester',
       departments: profile.departments ?? DEFAULT_DEPARTMENTS,
       policies: profile.policies ?? DEFAULT_POLICIES,
+      feeReminderEmailsEnabled: profile.feeReminderEmailsEnabled ?? true,
     });
   }, [profile]);
 
@@ -724,6 +726,25 @@ export default function SchoolProfile({
                     </div>
                   </div>
 
+                  <div className="p-4 bg-navy-950/40 rounded-xl border border-navy-600/30 space-y-3">
+                    <h5 className="font-bold text-white text-[11px] font-mono uppercase tracking-wider text-gold-400">Notification Settings</h5>
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <span className="text-[11px] font-semibold text-white block">Email Notifications</span>
+                        <p className="text-[10px] text-slate-400 mt-0.5">Allow system to send automatic outstanding fee reminders directly to guardians.</p>
+                      </div>
+                      <label className="relative inline-flex items-center cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={formState.feeReminderEmailsEnabled}
+                          onChange={(e) => setFormState({ ...formState, feeReminderEmailsEnabled: e.target.checked })}
+                          className="sr-only peer"
+                        />
+                        <div className="w-11 h-6 bg-navy-900 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-slate-400 after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-gold-400 peer-checked:after:bg-navy-950 peer-checked:after:border-navy-950"></div>
+                      </label>
+                    </div>
+                  </div>
+
                   <div className="flex justify-end pt-4 border-t border-navy-600/40">
                     <button
                       type="submit"
@@ -746,6 +767,25 @@ export default function SchoolProfile({
                       <h4 className="text-sm font-semibold text-white mt-1 font-mono">{formState.accreditationCode ?? 'ACCRED-K12'}</h4>
                       <p className="text-[11px] text-slate-400 mt-0.5">Audited periodically by National Boards of K-12 Academies.</p>
                     </div>
+                  </div>
+
+                  <div className="p-4 bg-navy-950/60 rounded-xl border border-navy-600/30 flex items-center justify-between">
+                    <div>
+                      <span className="text-[9px] font-mono text-slate-400 font-bold uppercase tracking-widest block">Notification System</span>
+                      <h4 className="text-sm font-semibold text-white mt-1">Automatic Fee Reminders</h4>
+                      <p className="text-[11px] text-slate-400 mt-0.5">
+                        {formState.feeReminderEmailsEnabled 
+                          ? 'ENABLED — Automated email logs will be sent to guardians for outstanding invoices.' 
+                          : 'DISABLED — Outstanding invoice notifications must be compiled and sent manually.'}
+                      </p>
+                    </div>
+                    <span className={`px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider font-mono border ${
+                      formState.feeReminderEmailsEnabled 
+                        ? 'bg-emerald-400/10 text-emerald-400 border-emerald-400/20' 
+                        : 'bg-slate-500/10 text-slate-300 border-slate-500/20'
+                    }`}>
+                      {formState.feeReminderEmailsEnabled ? 'Active' : 'Muted'}
+                    </span>
                   </div>
 
                   <div className="space-y-2">
