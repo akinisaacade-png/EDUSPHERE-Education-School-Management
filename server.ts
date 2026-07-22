@@ -63,11 +63,11 @@ function getStripe(): Stripe {
 }
 
 // Enable CORS
-app.use(cors({ origin: process.env.FRONTEND_URL || "*" }));
+app.use(cors({ origin: process.env.CLIENT_URL || process.env.FRONTEND_URL || "*" }));
 
 // Crucial: Webhook endpoint MUST use express.raw() to preserve the exact payload byte structure
 // Therefore, we must define it BEFORE express.json() is applied globally.
-app.post("/api/v1/stripe/webhook", express.raw({ type: "application/json" }), async (req, res) => {
+app.post(['/api/stripe/webhook', '/api/v1/stripe/webhook'], express.raw({ type: "application/json" }), async (req, res) => {
   const sig = req.headers["stripe-signature"];
   let event;
 
@@ -80,7 +80,7 @@ app.post("/api/v1/stripe/webhook", express.raw({ type: "application/json" }), as
     return;
   }
 
-  // Handle the events
+  // Handle subscription events
   switch (event.type) {
     case "checkout.session.completed": {
       const session = event.data.object as any;
@@ -89,7 +89,7 @@ app.post("/api/v1/stripe/webhook", express.raw({ type: "application/json" }), as
       const priceId = session.line_items?.data?.[0]?.price?.id || session.metadata?.priceId;
       const userId = session.metadata?.userId;
 
-      console.log(`Activation successful for userEmail: ${userEmail}, userId: ${userId}`);
+      console.log(`[EDUSPHERE] Payment successful for Customer: ${session.customer_email || userEmail}`);
 
       try {
         const adminDb = getFirestoreAdmin();
@@ -151,7 +151,7 @@ app.post("/api/v1/stripe/webhook", express.raw({ type: "application/json" }), as
     case "customer.subscription.deleted": {
       const subscription = event.data.object as any;
       const subscriptionId = subscription.id;
-      console.log(`Subscription canceled: ${subscriptionId}`);
+      console.log(`[EDUSPHERE] Subscription canceled: ${subscriptionId}`);
       
       try {
         const adminDb = getFirestoreAdmin();
@@ -515,21 +515,25 @@ Analyze this data and return the response strictly in the requested JSON structu
   }
 });
 
-// Route to create a Checkout Session
-app.post('/api/v1/stripe/create-checkout-session', async (req, res) => {
-  const { planType, userEmail, userId } = req.body; 
-  // planType expected: 'monthly' or 'yearly'
+// Endpoint to create a Stripe Checkout Session
+app.post(['/api/stripe/create-checkout-session', '/api/v1/stripe/create-checkout-session'], async (req, res) => {
+  const { planType, userEmail, userId } = req.body;
 
-  let priceId = process.env.STRIPE_PRICE_ID_MONTHLY;
-  if (planType === 'yearly') {
+  let priceId: string | undefined;
+  if (planType === 'monthly') {
+    priceId = process.env.STRIPE_PRICE_ID_MONTHLY;
+  } else if (planType === 'yearly') {
     priceId = process.env.STRIPE_PRICE_ID_YEARLY;
+  } else {
+    return res.status(400).json({ error: 'Invalid plan type selected.' });
   }
 
   try {
     const stripe = getStripe();
+    const baseUrl = process.env.CLIENT_URL || process.env.FRONTEND_URL || process.env.APP_URL || 'http://localhost:3000';
     const session = await stripe.checkout.sessions.create({
-      mode: 'subscription',
       payment_method_types: ['card'],
+      mode: 'subscription',
       customer_email: userEmail,
       line_items: [
         {
@@ -537,17 +541,19 @@ app.post('/api/v1/stripe/create-checkout-session', async (req, res) => {
           quantity: 1,
         },
       ],
+      success_url: `${baseUrl}/payment-success?session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${baseUrl}/pricing`,
       metadata: {
-        priceId: priceId || "",
-        userId: userId || ""
+        appName: 'EDUSPHERE MANAGEMENT ACADEMY',
+        planType: planType || 'monthly',
+        priceId: priceId || '',
+        userId: userId || ''
       },
-      success_url: `${process.env.FRONTEND_URL || "http://localhost:3000"}/?payment=success&session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${process.env.FRONTEND_URL || "http://localhost:3000"}/?payment=cancelled`,
     });
 
-    res.json({ id: session.url }); // Send checkout portal URL back to frontend
+    res.json({ url: session.url, sessionId: session.id, id: session.url });
   } catch (error: any) {
-    console.error("Stripe Checkout creation failed:", error);
+    console.error('Stripe Checkout Error:', error);
     res.status(500).json({ error: error.message || 'Failed to create payment session.' });
   }
 });

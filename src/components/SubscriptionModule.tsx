@@ -31,7 +31,11 @@ import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
 import { loadStripe } from '@stripe/stripe-js';
 import { Elements, CardElement, useStripe, useElements } from '@stripe/react-stripe-js';
 
-const stripePromise = loadStripe((import.meta as any).env?.VITE_STRIPE_PUBLISHABLE_KEY || 'pk_test_51TrVryBMbxh6jv0Csk_placeholder_keys');
+const stripePromise = loadStripe(
+  (import.meta as any).env?.VITE_STRIPE_PUBLISHABLE_KEY ||
+  (import.meta as any).env?.STRIPE_PUBLISHABLE_KEY ||
+  'pk_live_Y8I4kIWBXPdQIfZ2tthPIFwV00DlqCjZva'
+);
 
 interface SubscriptionModuleProps {
   isSubscribed: boolean;
@@ -386,26 +390,41 @@ export default function SubscriptionModule({
     setError(null);
     try {
       const apiBase = (import.meta as any).env.VITE_API_URL || '';
-      const response = await fetch(`${apiBase}/api/v1/stripe/create-checkout-session`, {
+      let response = await fetch(`${apiBase}/api/stripe/create-checkout-session`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
           planType: selectedPlan,
-          userEmail: currentUser?.email || 'billing@edusphere.edu',
+          userEmail: currentUser?.email || email || localUser?.email || 'billing@edusphere.edu',
           userId: currentUser?.uid || ''
         }),
       });
+
+      if (!response.ok) {
+        response = await fetch(`${apiBase}/api/v1/stripe/create-checkout-session`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            planType: selectedPlan,
+            userEmail: currentUser?.email || email || localUser?.email || 'billing@edusphere.edu',
+            userId: currentUser?.uid || ''
+          }),
+        });
+      }
 
       const data = await response.json();
       if (!response.ok) {
         throw new Error(data.error || 'Failed to initiate Stripe Checkout session.');
       }
 
-      if (data.id) {
+      const checkoutUrl = data.url || data.id;
+      if (checkoutUrl) {
         // Redirect browser to secure, real Stripe checkout portal
-        window.location.href = data.id;
+        window.location.href = checkoutUrl;
       } else {
         throw new Error('No checkout URL returned from the server.');
       }
